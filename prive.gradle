@@ -51,7 +51,7 @@ if (gsFile.exists()) {
         // plugin, so give them a client entry cloned from the main app (the app module's values win at merge time).
         def json = new groovy.json.JsonSlurper().parseText(txt)
         def have = json.client.collect { it.client_info.android_client_info.package_name }
-        ['com.prive.messenger.web', 'org.telegram.messenger'].each { pkg ->
+        ['com.markx.priveplus', 'com.markx.priveplus.beta', 'com.markx.priveplus.direct', 'com.prive.messenger.web', 'org.telegram.messenger'].each { pkg ->
             if (!have.contains(pkg) && !json.client.isEmpty()) {
                 def c = new groovy.json.JsonSlurper().parseText(groovy.json.JsonOutput.toJson(json.client[0]))
                 c.client_info.android_client_info.package_name = pkg

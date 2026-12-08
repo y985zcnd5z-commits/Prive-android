@@ -145,7 +145,23 @@ public final class PriveTermsGate {
         col.addView(back, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 6, 0, 0));
 
         d.setOnDismissListener(x -> { if (!accepted() && onCancel != null) onCancel.run(); });
+        // Android 15/16 edge-to-edge: keep the content out from under the status and navigation bars
+        scroll.setOnApplyWindowInsetsListener((v, ins) -> {
+            android.graphics.Insets bars = ins.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return android.view.WindowInsets.CONSUMED;
+        });
         d.setContentView(scroll);
+        Window w = d.getWindow();
+        if (w != null) {
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, false);
+            w.getDecorView().setBackgroundColor(bg);
+            w.setStatusBarColor(bg);
+            w.setNavigationBarColor(bg);
+            androidx.core.view.WindowInsetsControllerCompat c = new androidx.core.view.WindowInsetsControllerCompat(w, w.getDecorView());
+            c.setAppearanceLightStatusBars(!dark);
+            c.setAppearanceLightNavigationBars(!dark);
+        }
         d.show();
     }
 

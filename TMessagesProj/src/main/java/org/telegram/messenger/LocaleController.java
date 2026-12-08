@@ -1264,7 +1264,7 @@ public class LocaleController {
                     name = null;
                 }
                 if (name != null && name.equals("string") && value != null && attrName != null && value.length() != 0 && attrName.length() != 0) {
-                    stringMap.put(attrName, value);
+                    stringMap.put(attrName, value.contains("Telegram") ? value.replace("Telegram", "Prive+") : value); // PRIVE: server language pack says Telegram
                     name = null;
                     value = null;
                     attrName = null;

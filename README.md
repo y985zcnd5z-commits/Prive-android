@@ -1,11 +1,11 @@
 # Prive, an unofficial Telegram client (Android)
 
-Prive is a modified version of [Telegram for Android](https://github.com/DrKLO/Telegram) (GPL-2.0-or-later).
-It is **not affiliated with Telegram**. Prive adds client / website-administrator modes, Website Connect,
-website shortcuts, per-chat translation, the Noir theme and notification improvements. Prive code lives in
+Prive+ is a modified version of [Telegram for Android](https://github.com/DrKLO/Telegram) (GPL-2.0-or-later).
+It is **not affiliated with Telegram**. Prive+ is for adults (18+); it hides Telegram chats by default, shows website chats
+(Website Connect) in the chat list, and adds an 18+ terms step, a gold day/night accent and notification improvements. Prive code lives in
 `TMessagesProj/src/main/java/org/telegram/prive/` with small hooks in Telegram's own classes.
 
-- Upstream base: Telegram for Android 12.10.6 (7112).
+- Upstream base: Telegram for Android 13.4.4 (7407), 64-bit only (arm64-v8a, x86_64). This tree is the complete corresponding source of the Prive+ Android app (GPL).
 - Web client: https://github.com/y985zcnd5z-commits/prive-web
 
 ## Building
@@ -16,6 +16,7 @@ Telegram API credentials are **not** in this repository. Get your own at https:/
 export TELEGRAM_API_CREDENTIALS=<api_id>
 export TELEGRAM_API_HASH=<api_hash>
 export PRIVE_SERVER_URL=https://your-prive-server.example   # optional
+export PRIVE_PROXY_HOST=... PRIVE_PROXY_PORT=... PRIVE_PROXY_SECRET=...   # optional MTProto proxy, empty = off
 ./gradlew :TMessagesProj_App:assembleAfatDebug
 ```
 
