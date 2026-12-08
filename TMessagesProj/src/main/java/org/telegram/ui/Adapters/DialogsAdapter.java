@@ -1900,7 +1900,10 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                     itemInternals.add(new ItemInternal(priveRows.get(priveIdx++)));
                 }
             }
-            if (org.telegram.prive.PriveChatListHooks.telegramHidden(dialogsType, folderId)) {
+            // PRIVE t2849u: Channels tab with no channels -> "No channels yet" even while Telegram chats are shown (like the iPhone)
+            final boolean priveChannelsEmpty = folderId == 0 && org.telegram.prive.PriveChatListHooks.mainListPublic(dialogsType, folderId)
+                    && org.telegram.prive.PriveChatListHooks.scope() == org.telegram.prive.PriveChatListHooks.SCOPE_CHANNELS && array.isEmpty();
+            if (org.telegram.prive.PriveChatListHooks.telegramHidden(dialogsType, folderId) || priveChannelsEmpty) {
                 // Telegram chats hidden: no loading rows, no Telegram empty state, no contact suggestions
                 if (priveRows == null || priveRows.isEmpty()) {
                     itemInternals.add(new ItemInternal(VIEW_TYPE_PRIVE_EMPTY));

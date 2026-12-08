@@ -1,15 +1,17 @@
 /*
  * Prive+ — unofficial Telegram client. GPL v2 or later.
- * The iPhone Prive+ dock (PriveDockTabs.swift): one floating rounded bar, five items left to right
- *   Chats · Website · Account · Channels · Settings
+ * The iPhone Prive+ dock (PriveDockTabs.swift): one floating rounded bar, four items left to right, evenly spaced
+ *   Chats · Website · Account · Settings (Channels is a chip in the chat list's top filter bar)
  * Selected item = gold (day #A87508, night #F0C060); unselected bright white on the night bar, dark on the light day bar; red unread badge; no capsule.
  * Icons are vector paths shaped like the iOS SF symbols (bubble.left.and.bubble.right.fill, globe,
- * person.crop.circle, megaphone, gearshape). Colours are read from the current theme on every draw.
+ * person.crop.circle, gearshape). Account shows the user's round avatar when there is one (website account avatar, else the
+ * Telegram profile photo, else the person icon): thin gold ring when selected.. Colours are read from the current theme on every draw.
  */
 package org.telegram.prive;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -25,14 +27,15 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 @SuppressLint("ViewConstructor")
 public class PriveDock extends View {
-    public static final int CHATS = 0, WEBSITE = 1, ACCOUNT = 2, CHANNELS = 3, SETTINGS = 4;
-    private static final String[] LABELS = {"Chats", "Website", "Account", "Channels", "Settings"};
+    public static final int CHATS = 0, WEBSITE = 1, ACCOUNT = 2, SETTINGS = 3;
+    private static final int N = 4;
+    private static final String[] LABELS = {"Chats", "Website", "Account", "Settings"};
 
     public interface Callback { void onTab(int item); }
 
     private final Callback callback;
     private int selected = CHATS;
-    private final String[] badges = new String[5];
+    private final String[] badges = new String[N];
     private int pressed = -1;
     private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG), border = new Paint(Paint.ANTI_ALIAS_FLAG), ip = new Paint(Paint.ANTI_ALIAS_FLAG), bp = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG), btp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -49,7 +52,7 @@ public class PriveDock extends View {
         border.setStyle(Paint.Style.STROKE);
         border.setStrokeWidth(dp(1));
         setLayerType(LAYER_TYPE_SOFTWARE, null); // shadow layer (until the glass background is set)
-        setContentDescription("Chats, Website, Account, Channels, Settings");
+        setContentDescription("Chats, Website, Account, Settings");
     }
 
     public int getSelected() { return selected; }
@@ -103,9 +106,9 @@ public class PriveDock extends View {
     private float pad() { return dp(8); }
 
     private int itemAt(float x) {
-        float p = pad(), w = (getWidth() - 2 * p) / 5f;
+        float p = pad(), w = (getWidth() - 2 * p) / (float) N;
         int i = (int) ((x - p) / w);
-        return i < 0 || i > 4 ? -1 : i;
+        return i < 0 || i >= N ? -1 : i;
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -134,9 +137,9 @@ public class PriveDock extends View {
             border.setColor(dark ? HAIRLINE_NIGHT : HAIRLINE_DAY);
             canvas.drawRoundRect(r, rad, rad, border);
         }
-        float iw = (w - 2 * p) / 5f;
+        float iw = (w - 2 * p) / (float) N;
         int normal = dark ? 0xFFFFFFFF : 0xFF1C1D22; // Mark 12:31: unselected bright white on the dark bar
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < N; i++) {
             int color = i == selected ? gold(dark) : normal;
             float cx = p + iw * i + iw / 2f;
             float iconCy = p + (h - 2 * p) * 0.40f;
@@ -160,6 +163,125 @@ public class PriveDock extends View {
                 canvas.drawText(b, bx + (bw - btp.measureText(b)) / 2f, by + dp(9) - (fm.ascent + fm.descent) / 2f, btp);
             }
         }
+    }
+
+    // ---- Account avatar (Mark 12-08): website account avatar first (GET /api/me user.avatar), then the Telegram profile photo,
+    // then the person icon. Refreshes on attach / resume, when the Telegram photo or account changes, and when the website
+    // account's avatar url changes.
+    private volatile Bitmap siteAvatar, tgAvatar;
+    private volatile String siteAvatarUrl;
+    private long lastSiteFetch;
+    private long lastUserId = Long.MIN_VALUE;
+    private final Paint avatarPaint = new Paint(Paint.ANTI_ALIAS_FLAG), ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Matrix avatarMatrix = new android.graphics.Matrix();
+    private org.telegram.messenger.ImageReceiver tgReceiver;
+    private final org.telegram.messenger.NotificationCenter.NotificationCenterDelegate observer = (id, account, args) -> {
+        if (id == org.telegram.messenger.NotificationCenter.updateInterfaces) {
+            if (args.length > 0 && args[0] instanceof Integer && ((Integer) args[0] & org.telegram.messenger.MessagesController.UPDATE_MASK_AVATAR) == 0) return;
+        }
+        refreshAvatar(false);
+    };
+
+    /** true when the avatar was drawn. */
+    private boolean drawAvatar(Canvas c, boolean sel) {
+        Bitmap b = siteAvatar != null ? siteAvatar : tgAvatar;
+        if (b == null || b.isRecycled()) return false;
+        boolean dark = Theme.isCurrentThemeDark();
+        float pr = 9.6f;
+        android.graphics.BitmapShader sh = new android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP);
+        avatarMatrix.reset();
+        float sc = 2 * pr / b.getWidth();
+        avatarMatrix.postScale(sc, sc);
+        avatarMatrix.postTranslate(12f - pr, 12f - pr);
+        sh.setLocalMatrix(avatarMatrix);
+        avatarPaint.setShader(sh);
+        avatarPaint.setAlpha(ip.getAlpha());
+        c.drawCircle(12f, 12f, pr, avatarPaint);
+        avatarPaint.setShader(null);
+        ring.setStyle(Paint.Style.STROKE);
+        if (sel) { ring.setColor(gold(dark)); ring.setStrokeWidth(1.5f); }
+        else { ring.setColor(dark ? 0x59FFFFFF : 0x40000000); ring.setStrokeWidth(0.9f); }
+        ring.setAlpha((int) (ring.getAlpha() * ip.getAlpha() / 255f));
+        c.drawCircle(12f, 12f, 11.4f, ring);
+        return true;
+    }
+
+    private static Bitmap square(Bitmap src) {
+        if (src == null) return null;
+        int w = src.getWidth(), h = src.getHeight(), m = Math.min(w, h);
+        Bitmap sq = Bitmap.createBitmap(src, (w - m) / 2, (h - m) / 2, m, m);
+        return Bitmap.createScaledBitmap(sq, 128, 128, true);
+    }
+
+    /** Re-reads the Telegram photo now and the website account avatar (at most once a minute unless force). */
+    public void refreshAvatar(boolean force) {
+        org.telegram.tgnet.TLRPC.User u = org.telegram.messenger.UserConfig.getInstance(org.telegram.messenger.UserConfig.selectedAccount).getCurrentUser();
+        long uid = u == null ? 0 : u.id;
+        if (uid != lastUserId) { lastUserId = uid; force = true; siteAvatar = null; siteAvatarUrl = null; tgAvatar = null; invalidate(); }
+        // Telegram photo
+        if (tgReceiver != null && u != null && u.photo != null && !(u.photo instanceof org.telegram.tgnet.TLRPC.TL_userProfilePhotoEmpty)) {
+            org.telegram.ui.Components.AvatarDrawable ad = new org.telegram.ui.Components.AvatarDrawable();
+            ad.setInfo(u);
+            tgReceiver.setForUserOrChat(u, ad);
+            PriveDebugLog.log("dock: telegram photo requested");
+        } else if (tgAvatar != null) { tgAvatar = null; invalidate(); }
+        // website account avatar
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!force && now - lastSiteFetch < 60000) return;
+        lastSiteFetch = now;
+        org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+            try {
+                PriveNativeApi.Res r = PriveNativeApi.call("/api/me", null, true);
+                String url = null;
+                if (r.status == 200 && r.json != null) {
+                    org.json.JSONObject user = r.json.optJSONObject("user");
+                    if (user != null) for (String k : new String[]{"avatar", "avatarUrl", "photo", "picture"}) {
+                        String v = user.optString(k, "");
+                        if (v.length() > 0 && !"null".equals(v)) { url = v; break; }
+                    }
+                }
+                if (url == null) { if (siteAvatar != null) { siteAvatar = null; siteAvatarUrl = null; post(this::invalidate); } return; }
+                if (url.startsWith("/")) url = PriveServer.baseUrl() + url;
+                if (!(url.startsWith("https://") || (org.telegram.messenger.BuildConfig.DEBUG && url.startsWith("http://")))) return;
+                if (url.equals(siteAvatarUrl) && siteAvatar != null) return;
+                java.net.HttpURLConnection hc = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                hc.setConnectTimeout(8000); hc.setReadTimeout(10000);
+                try (java.io.InputStream in = hc.getInputStream()) {
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[8192]; int n, total = 0;
+                    while ((n = in.read(buf)) > 0 && total < 3_000_000) { bo.write(buf, 0, n); total += n; }
+                    Bitmap bm = android.graphics.BitmapFactory.decodeByteArray(bo.toByteArray(), 0, bo.size());
+                    if (bm != null) { siteAvatar = square(bm); siteAvatarUrl = url; PriveDebugLog.log("dock: account avatar from website"); post(this::invalidate); }
+                } finally { hc.disconnect(); }
+            } catch (Throwable t) { PriveDebugLog.log("dock: account avatar fetch failed"); lastSiteFetch = android.os.SystemClock.elapsedRealtime() - 52000; /* retry in ~8 s */ }
+        });
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (tgReceiver == null) {
+            tgReceiver = new org.telegram.messenger.ImageReceiver(this);
+            tgReceiver.setRoundRadius(dp(30));
+            tgReceiver.setDelegate((rec, set, thumb, mem) -> {
+                PriveDebugLog.log("dock: telegram photo image set=" + set + " thumb=" + thumb);
+                if (!set || thumb) return;
+                android.graphics.Bitmap b = rec.getBitmap();
+                if (b != null && !b.isRecycled()) { try { tgAvatar = square(b.copy(Bitmap.Config.ARGB_8888, false)); } catch (Throwable ignore) {} invalidate(); }
+            });
+        }
+        tgReceiver.onAttachedToWindow();
+        int acc = org.telegram.messenger.UserConfig.selectedAccount;
+        org.telegram.messenger.NotificationCenter.getInstance(acc).addObserver(observer, org.telegram.messenger.NotificationCenter.mainUserInfoChanged);
+        org.telegram.messenger.NotificationCenter.getInstance(acc).addObserver(observer, org.telegram.messenger.NotificationCenter.updateInterfaces);
+        refreshAvatar(true);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        int acc = org.telegram.messenger.UserConfig.selectedAccount;
+        org.telegram.messenger.NotificationCenter.getInstance(acc).removeObserver(observer, org.telegram.messenger.NotificationCenter.mainUserInfoChanged);
+        org.telegram.messenger.NotificationCenter.getInstance(acc).removeObserver(observer, org.telegram.messenger.NotificationCenter.updateInterfaces);
+        if (tgReceiver != null) tgReceiver.onDetachedFromWindow();
+        super.onDetachedFromWindow();
     }
 
     private void drawIcon(Canvas c, int i, float cx, float cy, boolean sel) {
@@ -203,25 +325,13 @@ public class PriveDock extends View {
                 break;
             }
             case ACCOUNT: {
+                if (drawAvatar(c, sel)) break;
                 ip.setStyle(Paint.Style.STROKE);
                 c.drawOval(new RectF(2.5f, 2.5f, 21.5f, 21.5f), ip);
                 ip.setStyle(sel ? Paint.Style.FILL : Paint.Style.STROKE);
                 c.drawOval(new RectF(8.6f, 6.2f, 15.4f, 13f), ip);
                 path.moveTo(5.6f, 18.9f); path.cubicTo(7f, 16.3f, 9.3f, 15f, 12f, 15f); path.cubicTo(14.7f, 15f, 17f, 16.3f, 18.4f, 18.9f);
                 ip.setStyle(Paint.Style.STROKE);
-                c.drawPath(path, ip);
-                break;
-            }
-            case CHANNELS: {
-                ip.setStyle(sel ? Paint.Style.FILL : Paint.Style.STROKE);
-                path.moveTo(3f, 9.2f); path.lineTo(7.6f, 9.2f); path.lineTo(18.6f, 4f); path.lineTo(18.6f, 19.6f); path.lineTo(7.6f, 14.6f); path.lineTo(3f, 14.6f); path.close();
-                c.drawPath(path, ip);
-                ip.setStyle(Paint.Style.STROKE);
-                path.reset();
-                path.moveTo(7.8f, 14.8f); path.lineTo(9.4f, 20.2f); path.lineTo(12f, 20.2f); path.lineTo(10.9f, 16.2f);
-                c.drawPath(path, ip);
-                path.reset();
-                path.moveTo(20.8f, 9.4f); path.quadTo(22.2f, 11.8f, 20.8f, 14.2f);
                 c.drawPath(path, ip);
                 break;
             }

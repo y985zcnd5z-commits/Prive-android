@@ -51,10 +51,10 @@ public final class PriveHeader {
         }
     }
 
-    /** "Chats" on the main list, "Channels" while the dock's Channels scope is on (like the iPhone tabs). */
+    /** "Chats" on the main list; the Channels / Unread chips filter it without changing the title. */
     public static void updateTitle(ActionBar actionBar, int scope) {
         if (actionBar == null) return;
-        actionBar.setTitle(scope == PriveChatListHooks.SCOPE_CHANNELS ? "Channels" : "Chats");
+        actionBar.setTitle("Chats");
     }
 
     static int text(boolean dark) { return dark ? 0xFFF3EDE2 : 0xFF0A0B12; }

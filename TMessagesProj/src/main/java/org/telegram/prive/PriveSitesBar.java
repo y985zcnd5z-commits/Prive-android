@@ -33,7 +33,7 @@ public class PriveSitesBar extends LinearLayout {
 
     private final HorizontalScrollView scroll;
     private final LinearLayout row;
-    private final Chip all, unread, plane, globe;
+    private final Chip all, unread, channels, plane, globe;
     private VisibilityListener listener;
     private FilterListener filterListener;
     private final Runnable scopeChanged = this::onScopeChanged;
@@ -53,10 +53,12 @@ public class PriveSitesBar extends LinearLayout {
         addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, dp(48)));
         all = add(new Chip(context, "All", 0, PriveChatListHooks.SCOPE_ALL));
         unread = add(new Chip(context, "Unread", 0, PriveChatListHooks.SCOPE_UNREAD));
+        channels = add(new Chip(context, "Channels", 0, PriveChatListHooks.SCOPE_CHANNELS));
         plane = add(new Chip(context, null, 1, PriveChatListHooks.SCOPE_TELEGRAM));
         globe = add(new Chip(context, null, 2, PriveChatListHooks.SCOPE_WEBSITE));
         all.setContentDescription("All chats");
         unread.setContentDescription("Unread chats");
+        channels.setContentDescription("Channels");
         plane.setContentDescription("Telegram chats");
         globe.setContentDescription("Website chats");
         updateSources();

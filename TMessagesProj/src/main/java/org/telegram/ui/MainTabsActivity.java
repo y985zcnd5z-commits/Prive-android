@@ -331,6 +331,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         checkContactsTabBadge();
         checkUnreadCount(true);
         priveUpdateDockBadge();
+        if (priveDock != null) priveDock.refreshAvatar(false);
         final int pending = org.telegram.prive.PriveSiteBrowserActivity.pendingMainTab;
         if (pending >= 0) { // a dock item picked on the Website / Account page
             org.telegram.prive.PriveSiteBrowserActivity.pendingMainTab = -1;
@@ -456,7 +457,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         tabsViewWrapper.setOnClickListener(v -> {});
         tabsViewWrapper.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         tabsViewWrapper.setClipToPadding(false);
-        // PRIVE: the iPhone dock (Chats · Website · Account · Channels · Settings) replaces Telegram's tab bar
+        // PRIVE: the iPhone dock (Chats · Website · Account · Settings) replaces Telegram's tab bar
         priveDock = new org.telegram.prive.PriveDock(context, this::onPriveDock);
         tabsViewWrapper.addView(priveDock, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 10, 0, 10, 0));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -941,7 +942,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         }
         if (priveDock != null) {
             if (position == positionChats()) {
-                priveDock.setSelected(org.telegram.prive.PriveChatListHooks.scope() == org.telegram.prive.PriveChatListHooks.SCOPE_CHANNELS ? org.telegram.prive.PriveDock.CHANNELS : org.telegram.prive.PriveDock.CHATS);
+                priveDock.setSelected(org.telegram.prive.PriveDock.CHATS);
             } else if (position == POSITION_CALLS_OR_SETTINGS) {
                 priveDock.setSelected(org.telegram.prive.PriveDock.SETTINGS);
             }
@@ -1292,13 +1293,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         final android.content.Context ctx = getParentActivity();
         if (ctx == null || viewPager == null) return;
         switch (item) {
-            case org.telegram.prive.PriveDock.CHATS:
-            case org.telegram.prive.PriveDock.CHANNELS: {
-                final int scope = item == org.telegram.prive.PriveDock.CHANNELS ? org.telegram.prive.PriveChatListHooks.SCOPE_CHANNELS : org.telegram.prive.PriveChatListHooks.SCOPE_ALL;
+            case org.telegram.prive.PriveDock.CHATS: {
                 final boolean same = viewPager.getCurrentPosition() == positionChats() && priveDock.getSelected() == item;
-                if (org.telegram.prive.PriveChatListHooks.scope() == org.telegram.prive.PriveChatListHooks.SCOPE_CHANNELS || item == org.telegram.prive.PriveDock.CHANNELS) {
-                    org.telegram.prive.PriveChatListHooks.setScope(scope);
-                }
                 priveDock.setSelected(item);
                 if (same) {
                     final BaseFragment fragment = getCurrentVisibleFragment();

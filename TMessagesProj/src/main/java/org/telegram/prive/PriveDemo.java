@@ -47,7 +47,7 @@ public final class PriveDemo {
     public static void maybeInstall(int account) {
         if (!enabled()) return;
         UserConfig cfg = UserConfig.getInstance(account);
-        if (cfg.isClientActivated()) return;
+        if (cfg.isClientActivated()) { if (cfg.getCurrentUser() != null && cfg.getCurrentUser().id == DEMO_USER_ID) applyDemoPhoto(cfg.getCurrentUser()); return; }
         TLRPC.TL_user u = new TLRPC.TL_user();
         u.id = DEMO_USER_ID;
         u.first_name = "Test";
@@ -55,10 +55,29 @@ public final class PriveDemo {
         u.self = true;
         u.flags |= 1 | 2 | 1024;
         u.status = new TLRPC.TL_userStatusEmpty();
+        applyDemoPhoto(u);
         cfg.setCurrentUser(u);
         cfg.saveConfig(true);
         ApplicationLoader.applicationContext.getSharedPreferences("prive_server", Context.MODE_PRIVATE).edit().putString("token_" + DEMO_USER_ID, "demo-token").apply();
         PriveDebugLog.log("demo: placeholder user installed (debug only)");
+    }
+
+    /** DEBUG only: files/prive_demo_tgphoto.jpg = a made-up Telegram profile photo for the placeholder user (dock Account avatar test). */
+    private static void applyDemoPhoto(TLRPC.User u) {
+        try {
+            File ph = new File(ApplicationLoader.applicationContext.getFilesDir(), "prive_demo_tgphoto.jpg");
+            if (!ph.exists()) return;
+            File dir = org.telegram.messenger.FileLoader.getDirectory(org.telegram.messenger.FileLoader.MEDIA_DIR_CACHE);
+            for (int id = 1; id <= 2; id++) {
+                File dst = new File(dir, DEMO_USER_ID + "_" + id + ".jpg");
+                if (!dst.exists()) java.nio.file.Files.copy(ph.toPath(), dst.toPath());
+            }
+            TLRPC.TL_userProfilePhoto p = new TLRPC.TL_userProfilePhoto();
+            p.photo_id = DEMO_USER_ID; p.dc_id = 2;
+            p.photo_small = new TLRPC.TL_fileLocationToBeDeprecated(); p.photo_small.volume_id = DEMO_USER_ID; p.photo_small.local_id = 1;
+            p.photo_big = new TLRPC.TL_fileLocationToBeDeprecated(); p.photo_big.volume_id = DEMO_USER_ID; p.photo_big.local_id = 2;
+            u.photo = p; u.flags |= 32; u.access_hash = 1L; PriveDebugLog.log("demo: telegram photo set");
+        } catch (Throwable t) { PriveDebugLog.log("demo: photo failed " + t); }
     }
 
     /** DEBUG only: made-up Telegram chats (channels, groups, bots, people) and two made-up folders, for the Channels / Unread / Bots filter tests. files/prive_seed_tg marks it on. */

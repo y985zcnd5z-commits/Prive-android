@@ -42,6 +42,8 @@ public final class PriveChatListHooks {
     public static void removeScopeListener(Runnable r) { scopeListeners.remove(r); }
 
     /** Telegram rows are hidden on the main list until Settings > Show Telegram chats is on (the dock's Channels still lists channels). */
+    public static boolean mainListPublic(int dialogsType, int folderId) { return mainList(dialogsType, folderId); }
+
     public static boolean telegramHidden(int dialogsType, int folderId) {
         if (!mainList(dialogsType, folderId)) return false;
         if (scope == SCOPE_WEBSITE) return true;
@@ -73,7 +75,16 @@ public final class PriveChatListHooks {
 
     /** Empty state while Telegram chats are hidden and there is no website chat yet. Generic wording. */
     public static View createEmptyView(Context ctx, Object fragment) {
-        LinearLayout box = new LinearLayout(ctx);
+        final TextView[] tv = new TextView[2];
+        final GradientDrawable[] gd = new GradientDrawable[1];
+        LinearLayout box = new LinearLayout(ctx) { // colours follow the theme (day <-> night) every time it is drawn
+            @Override protected void dispatchDraw(android.graphics.Canvas c) {
+                if (tv[0] != null) tv[0].setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+                if (tv[1] != null) tv[1].setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+                if (gd[0] != null) gd[0].setColor(PriveBrand.gold());
+                super.dispatchDraw(c);
+            }
+        };
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setPadding(dp(32), dp(56), dp(32), dp(24));
@@ -85,6 +96,7 @@ public final class PriveChatListHooks {
         title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
         title.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
         title.setGravity(Gravity.CENTER);
+        tv[0] = title;
         box.addView(title, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
 
         TextView sub = new TextView(ctx);
@@ -92,6 +104,7 @@ public final class PriveChatListHooks {
         sub.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
         sub.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
         sub.setGravity(Gravity.CENTER);
+        tv[1] = sub;
         box.addView(sub, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 10, 0, 0));
 
         TextView btn = new TextView(ctx);
@@ -104,6 +117,7 @@ public final class PriveChatListHooks {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(24));
         bg.setColor(PriveBrand.gold());
+        gd[0] = bg;
         btn.setBackground(bg);
         btn.setOnClickListener(v -> PriveWebsiteConnectActivity.open(ctx, "websites"));
         box.addView(btn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 48, Gravity.CENTER_HORIZONTAL, 0, 22, 0, 0));
@@ -111,7 +125,7 @@ public final class PriveChatListHooks {
         final Runnable update = () -> {
             int sc = scope;
             boolean filtered = sc == SCOPE_UNREAD || sc == SCOPE_CHANNELS;
-            title.setText(sc == SCOPE_UNREAD ? "No unread chats" : sc == SCOPE_CHANNELS ? "No channels" : "No website chats yet");
+            title.setText(sc == SCOPE_UNREAD ? "No unread chats" : sc == SCOPE_CHANNELS ? "No channels yet" : "No website chats yet");
             sub.setText(sc == SCOPE_UNREAD ? "You're all caught up." : sc == SCOPE_CHANNELS ? "Channels you join show up here."
                     : PriveTelegramVisibility.isShown() ? "Add a website to chat with it here." : "Add a website to chat with it here. Your Telegram chats are hidden; you can show them in Settings.");
             btn.setVisibility(filtered ? View.GONE : View.VISIBLE);
