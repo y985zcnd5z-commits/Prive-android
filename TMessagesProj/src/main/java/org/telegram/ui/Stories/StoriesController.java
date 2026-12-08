@@ -22,6 +22,7 @@ import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.DownloadController;
+import org.telegram.messenger.DownloadSpeedEstimator;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.FileRefController;
@@ -185,7 +186,11 @@ public class StoriesController {
         editor.putString("stories_stealth_mode", Utilities.bytesToHex(data.toByteArray())).apply();
     }
 
+    /** Prive: Telegram Stories are disabled everywhere (website updates take their place). */
+    public static final boolean PRIVE_NO_STORIES = true;
+
     public void loadAllStories() {
+        if (PRIVE_NO_STORIES) return;
         if (!firstLoad) {
             loadStories();
             loadStoriesRead();
@@ -247,7 +252,7 @@ public class StoriesController {
     }
 
     public boolean hasStories(long dialogId) {
-        if (dialogId == 0) {
+        if (PRIVE_NO_STORIES || dialogId == 0) {
             return false;
         }
         if (hasUploadingStories(dialogId)) {
@@ -264,6 +269,7 @@ public class StoriesController {
     }
 
     public TL_stories.PeerStories getStoriesFromFullPeer(long dialogId) {
+        if (PRIVE_NO_STORIES) return null;
         if (dialogId > 0) {
             TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(dialogId);
             if (userFull != null && userFull.stories != null && !userFull.stories.checkedExpired) {
@@ -280,10 +286,12 @@ public class StoriesController {
     }
 
     public boolean hasStories() {
+        if (PRIVE_NO_STORIES) return false;
         return (dialogListStories != null && dialogListStories.size() > 0) || hasSelfStories();
     }
 
     public void loadStories() {
+        if (PRIVE_NO_STORIES) return;
         if (firstLoad) {
             loadingFromDatabase = true;
             storiesStorage.getAllStories(allStories -> {
@@ -552,6 +560,52 @@ public class StoriesController {
         sortStoriesRunnable.run();
     }
 
+    // Which version of a story video to load: the original, or its smallest alternative when the
+    // connection can't carry the original. A version that already has data is kept, so preloads aren't wasted.
+    public static TLRPC.Document getStoryVideoDocument(int currentAccount, TL_stories.StoryItem storyItem) {
+        TLRPC.Document main = storyItem.media.getDocument();
+        if (main == null || storyItem.media.alt_documents == null) {
+            return main;
+        }
+        TLRPC.Document alt = main;
+        for (TLRPC.Document d : storyItem.media.alt_documents) {
+            if (d != null && MessageObject.isVideoDocument(d) && d.size > 0 && d.size < alt.size) {
+                alt = d;
+            }
+        }
+        if (alt == main) {
+            return main;
+        }
+        double duration = MessageObject.getDocumentDuration(main);
+        long mainBitrate = (long) (main.size * 8 / Math.max(1.0, duration > 0 ? duration : 15));
+        long speed = DownloadSpeedEstimator.getBitrate();
+        boolean pickMain;
+        if (ApplicationLoader.isConnectionSlow() || ApplicationLoader.isRoaming()) {
+            pickMain = false;
+        } else if (isFullyCached(currentAccount, main)) {
+            pickMain = true;
+        } else if (isFullyCached(currentAccount, alt)) {
+            pickMain = speed >= 4 * mainBitrate;
+        } else if (hasData(currentAccount, main) != hasData(currentAccount, alt)) {
+            pickMain = hasData(currentAccount, main);
+        } else {
+            // Headroom for preloading the next stories while this one plays.
+            pickMain = speed * 0.6 >= mainBitrate;
+        }
+        return pickMain ? main : alt;
+    }
+
+    private static boolean hasData(int currentAccount, TLRPC.Document document) {
+        String name = FileLoader.getAttachFileName(document);
+        int dot = name.lastIndexOf('.');
+        return FileLoader.getInstance(currentAccount).isLoadingFile(name) || new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), (dot > 0 ? name.substring(0, dot) : name) + ".temp").exists();
+    }
+
+    private static boolean isFullyCached(int currentAccount, TLRPC.Document document) {
+        String name = FileLoader.getAttachFileName(document);
+        return new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_STORIES), name).exists() || FileLoader.getInstance(currentAccount).getPathToAttach(document, true).exists();
+    }
+
     public void preloadUserStories(TL_stories.PeerStories userStories) {
         int preloadPosition = 0;
         for (int i = 0; i < userStories.stories.size(); i++) {
@@ -585,7 +639,7 @@ public class StoriesController {
         storyItem.dialogId = dialogId;
         if (isVideo) {
             TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(storyItem.media.getDocument().thumbs, 1000);
-            FileLoader.getInstance(currentAccount).loadFile(storyItem.media.getDocument(), storyItem, FileLoader.PRIORITY_LOW, 1);
+            FileLoader.getInstance(currentAccount).loadFile(getStoryVideoDocument(currentAccount, storyItem), storyItem, FileLoader.PRIORITY_LOW, 1);
             FileLoader.getInstance(currentAccount).loadFile(ImageLocation.getForDocument(size, storyItem.media.getDocument()), storyItem, "jpg", FileLoader.PRIORITY_LOW, 1);
         } else {
             TLRPC.Photo photo = storyItem.media == null ? null : storyItem.media.photo;
@@ -986,7 +1040,7 @@ public class StoriesController {
     }
 
     private boolean isContactOrService(TLRPC.User user) {
-        return user != null && (user.contact || user.id == MessagesController.getInstance(currentAccount).storiesChangelogUserId);
+        return user != null && (user.contact || user.id == MessagesController.getInstance(currentAccount).config.storiesChangelogUserId.get());
     }
 
     private void applyToList(TL_stories.PeerStories currentUserStory) {
@@ -1335,6 +1389,7 @@ public class StoriesController {
     }
 
     public boolean hasUnreadStories(long dialogId) {
+        if (PRIVE_NO_STORIES) return false;
         TL_stories.PeerStories userStories = allStoriesMap.get(dialogId);
         if (userStories == null) {
             userStories = getStoriesFromFullPeer(dialogId);
@@ -2248,7 +2303,7 @@ public class StoriesController {
             }
             TLObject req;
 
-            final int captionLimit = UserConfig.getInstance(currentAccount).isPremium() ? MessagesController.getInstance(currentAccount).storyCaptionLengthLimitPremium : MessagesController.getInstance(currentAccount).storyCaptionLengthLimitDefault;
+            final int captionLimit = UserConfig.getInstance(currentAccount).isPremium() ? MessagesController.getInstance(currentAccount).config.storyCaptionLengthLimitPremium.get() : MessagesController.getInstance(currentAccount).config.storyCaptionLengthLimitDefault.get();
             if (edit) {
                 if (entry.botId != 0) {
                     TL_bots.editPreviewMedia editPreviewMedia = new TL_bots.editPreviewMedia();
@@ -4113,7 +4168,7 @@ public class StoriesController {
                     newPinnedOrder.remove((Object) id);
             }
 
-            final int limit = MessagesController.getInstance(currentAccount).storiesPinnedToTopCountMax;
+            final int limit = MessagesController.getInstance(currentAccount).config.storiesPinnedToTopCountMax.get();
             boolean hitLimit = newPinnedOrder.size() > limit;
             if (hitLimit) {
                 return true;
@@ -4167,7 +4222,7 @@ public class StoriesController {
 
             ArrayList<Integer> newPinnedOrder = new ArrayList<>(ids);
 
-            final int limit = MessagesController.getInstance(currentAccount).storiesPinnedToTopCountMax;
+            final int limit = MessagesController.getInstance(currentAccount).config.storiesPinnedToTopCountMax.get();
             boolean hitLimit = newPinnedOrder.size() > limit;
             if (hitLimit) {
                 newPinnedOrder.subList(limit, newPinnedOrder.size()).clear();
@@ -4474,8 +4529,8 @@ public class StoriesController {
 
     public StoryLimit checkStoryLimit() {
         final int countLimit = UserConfig.getInstance(currentAccount).isPremium() ?
-            MessagesController.getInstance(currentAccount).storyExpiringLimitPremium :
-            MessagesController.getInstance(currentAccount).storyExpiringLimitDefault;
+            MessagesController.getInstance(currentAccount).config.storyExpiringLimitPremium.get() :
+            MessagesController.getInstance(currentAccount).config.storyExpiringLimitDefault.get();
 
         if (getMyStoriesCount() >= countLimit) {
             return new StoryLimit(StoryLimit.LIMIT_COUNT, 0, 0);

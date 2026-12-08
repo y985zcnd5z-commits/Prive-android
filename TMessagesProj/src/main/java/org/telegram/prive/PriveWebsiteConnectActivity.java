@@ -48,6 +48,32 @@ public class PriveWebsiteConnectActivity extends Activity {
 
     public static final String EXTRA_TAB = "prive_tab"; // "wc" | "site" | "settings" | "choose"
 
+    /** Website updates as stories: full-screen viewer for one followed site (swipe on to the next ones). */
+    public static void openStories(Context ctx, String feedId) {
+        Intent i = new Intent(ctx, PriveWebsiteConnectActivity.class);
+        i.putExtra(EXTRA_TAB, "websites");
+        i.putExtra("prive_stories", feedId);
+        ctx.startActivity(i);
+    }
+
+    /** PRIVE: open one website chat (same routing as Prive+ for iPhone, PriveCoreAPI.websiteChatURL). */
+    public static void openChat(Context ctx, PriveWebsiteChats.Chat chat) {
+        Intent i = new Intent(ctx, PriveWebsiteConnectActivity.class);
+        i.putExtra(EXTRA_TAB, chat.bridged ? "wc" : "chats");
+        if (chat.bridged) {
+            i.putExtra("prive_bridge", chat.id);
+        } else if ("moderating".equals(chat.role)) {
+            i.putExtra("prive_mod", chat.id);
+            if (chat.siteId != null) i.putExtra("prive_site", chat.siteId);
+        } else {
+            i.putExtra("prive_open_chat", chat.id);
+        }
+        i.putExtra("prive_title", chat.displayTitle());
+        ctx.startActivity(i);
+    }
+
+    private String pendingThenUrl;
+
     public static void open(Context ctx, String tab) {
         Intent i = new Intent(ctx, PriveWebsiteConnectActivity.class);
         i.putExtra(EXTRA_TAB, tab);
@@ -112,6 +138,10 @@ public class PriveWebsiteConnectActivity extends Activity {
             tab = "websites";
         }
         if (tab == null) tab = "websites";
+        final String fStories = getIntent().getStringExtra("prive_stories");
+        final String fBridge = getIntent().getStringExtra("prive_bridge"), fMod = getIntent().getStringExtra("prive_mod"),
+                fModSite = getIntent().getStringExtra("prive_site"), fOpenChat = getIntent().getStringExtra("prive_open_chat"),
+                fTitle = getIntent().getStringExtra("prive_title");
         final String fTab = tab, fSite = connectSite, fListing = connectListing, fOpen = openConv, fFeed = openFeed;
         currentTab = tab;
         final int BG = PriveConfig.bg(), FG = PriveConfig.fg(), GOLD = PriveConfig.gold();
@@ -135,7 +165,7 @@ public class PriveWebsiteConnectActivity extends Activity {
         View gap = new View(this);
         bar.addView(gap, new LinearLayout.LayoutParams(AndroidUtilities.dp(18), 1));
         TextView title = new TextView(this);
-        title.setText("settings".equals(tab) ? "Prive" : "choose".equals(tab) ? "Prive" : "Websites");
+        title.setText(fTitle != null ? fTitle : "settings".equals(tab) ? "Prive+" : "choose".equals(tab) ? "Prive+" : "Websites");
         title.setTextColor(FG);
         titleView = title;
         title.setTextSize(20);
@@ -198,7 +228,12 @@ public class PriveWebsiteConnectActivity extends Activity {
                 }
                 StringBuilder url = new StringBuilder(PriveServer.baseUrl()).append("/app/?embed=android&theme=").append(PriveConfig.theme()).append("&tab=").append(fTab);
                 if (!TextUtils.isEmpty(fOpen)) url.append("&open=").append(Uri.encode(fOpen));
+                if (!TextUtils.isEmpty(fOpenChat)) url.append("&open=").append(Uri.encode(fOpenChat));
+                if (!TextUtils.isEmpty(fMod)) { url.append("&mod=").append(Uri.encode(fMod)); if (!TextUtils.isEmpty(fModSite)) url.append("&site=").append(Uri.encode(fModSite)); }
+                // bridged chats: /app stores the session first, then /bridge reads it from localStorage
+                if (!TextUtils.isEmpty(fBridge)) pendingThenUrl = PriveServer.baseUrl() + "/bridge?c=" + Uri.encode(fBridge) + "&theme=" + PriveConfig.theme();
                 if (!TextUtils.isEmpty(fFeed)) url.append("&updates=").append(Uri.encode(fFeed));
+                if (!TextUtils.isEmpty(fStories)) { url.append("&stories=").append(Uri.encode(fStories)); if (titleBar != null) titleBar.setVisibility(View.GONE); }
                 if (!TextUtils.isEmpty(fSite)) {
                     url.append("&connect=").append(Uri.encode(fSite));
                     if (!TextUtils.isEmpty(fListing)) url.append("&listing=").append(Uri.encode(fListing));
@@ -295,6 +330,10 @@ public class PriveWebsiteConnectActivity extends Activity {
                 });
             }
             /** The web chat screen has its own Telegram-style action bar; hide the native one meanwhile (single header). */
+            /** The stories viewer closed (swipe down / X): leave, back to the chat list. */
+            @JavascriptInterface public void close() {
+                AndroidUtilities.runOnUIThread(() -> { if (getIntent().getStringExtra("prive_stories") != null) finish(); });
+            }
             @JavascriptInterface public void setTitleBarVisible(boolean visible) {
                 AndroidUtilities.runOnUIThread(() -> {
                     if (titleBar != null) titleBar.setVisibility(visible ? View.VISIBLE : View.GONE);
@@ -360,6 +399,12 @@ public class PriveWebsiteConnectActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                if (pendingThenUrl != null && url != null && url.contains("/app/")) {
+                    final String then = pendingThenUrl;
+                    pendingThenUrl = null;
+                    view.postDelayed(() -> view.loadUrl(then), 400);
+                    return;
+                }
                 status.setVisibility(View.GONE);
                 webView.setVisibility(View.VISIBLE);
             }

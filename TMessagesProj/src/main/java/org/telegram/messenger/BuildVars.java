@@ -45,7 +45,8 @@ public class BuildVars {
     public static boolean IS_BILLING_UNAVAILABLE = true; // Prive: no Google Play Billing for Telegram Premium in a fork
 
     // works only on official app ids, disable on your forks
-    public static boolean SUPPORTS_PASSKEYS = false;
+    public static boolean SUPPORTS_PASSKEYS = false; // PRIVE: no Telegram passkeys/Google services in the fork
+    public static boolean SUPPORTS_FPNV = false; // PRIVE: Firebase phone-number verification is Telegram's own project
 
     static {
         if (ApplicationLoader.applicationContext != null) {
@@ -73,7 +74,7 @@ public class BuildVars {
         }
         for (ProductDetails.SubscriptionOfferDetails offerDetails : BillingController.PREMIUM_PRODUCT_DETAILS.getSubscriptionOfferDetails()) {
             for (ProductDetails.PricingPhase phase : offerDetails.getPricingPhases().getPricingPhaseList()) {
-                for (String cur : MessagesController.getInstance(UserConfig.selectedAccount).directPaymentsCurrency) {
+                for (String cur : MessagesController.getInstance(UserConfig.selectedAccount).config.directPaymentsCurrency.get()) {
                     if (Objects.equals(phase.getPriceCurrencyCode(), cur)) {
                         return true;
                     }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Prive placeholder icon (no Telegram logo) -->
+<!-- Prive+ icon: gold gradient + dark chat bubble with "Prive+" -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/prive_icon_background" />
     <foreground android:drawable="@mipmap/prive_icon_foreground" />
-    <monochrome android:drawable="@mipmap/prive_icon_foreground" />
+    <monochrome android:drawable="@mipmap/prive_icon_monochrome" />
 </adaptive-icon>

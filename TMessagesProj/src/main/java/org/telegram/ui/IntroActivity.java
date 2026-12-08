@@ -72,6 +72,7 @@ import org.telegram.tgnet.Vector;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeColors;
 import org.telegram.ui.ActionBar.ThemeDescription;
 import org.telegram.ui.Components.BottomPagesView;
@@ -158,6 +159,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         SpannableStringBuilder ssb = new SpannableStringBuilder(LocaleController.getString(R.string.Page1Title));
         ssb.setSpan(new ImageSpan(logoDrawable), 0, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         titles[0] = ssb;
+        titles[0] = LocaleController.getString(R.string.Page1Title); // PRIVE: "Prive+" instead of the Telegram wordmark
 
 
         actionBar.setAddToContainer(false);
@@ -249,6 +251,11 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
         TextureView textureView = new TextureView(context);
         frameLayout2.addView(textureView, LayoutHelper.createFrame(ICON_WIDTH_DP, ICON_HEIGHT_DP, Gravity.CENTER));
+        // PRIVE: no Telegram paper-plane animation; the Prive+ icon instead
+        textureView.setAlpha(0f);
+        android.widget.ImageView priveIcon = new android.widget.ImageView(context);
+        priveIcon.setImageResource(R.mipmap.ic_launcher_round);
+        frameLayout2.addView(priveIcon, LayoutHelper.createFrame(150, 150, Gravity.CENTER));
         textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surface, int width, int height) {
@@ -384,8 +391,11 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             }
             startPressed = true;
 
-            presentFragment(new LoginActivity().setIntroView(frameContainerView, startMessagingButton), true);
-            destroyed = true;
+            // PRIVE: 18+ terms before phone entry
+            org.telegram.prive.PriveTermsGate.run(getParentActivity(), () -> {
+                presentFragment(new LoginActivity().setIntroView(frameContainerView, startMessagingButton), true);
+                destroyed = true;
+            }, () -> startPressed = false);
         });
 
         bottomPages = new BottomPagesView(context, viewPager, 6);
@@ -413,8 +423,10 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
                         NotificationCenter.getGlobalInstance().removeObserver(this, id);
                         AndroidUtilities.runOnUIThread(()->{
-                            presentFragment(new LoginActivity().setIntroView(frameContainerView, startMessagingButton), true);
-                            destroyed = true;
+                            org.telegram.prive.PriveTermsGate.run(getParentActivity(), () -> { // PRIVE: 18+ terms
+                                presentFragment(new LoginActivity().setIntroView(frameContainerView, startMessagingButton), true);
+                                destroyed = true;
+                            }, () -> startPressed = false);
                         }, 100);
                     }
                 }
@@ -426,8 +438,8 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
         fragmentView = scrollView;
 
-        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.suggestedLangpack);
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.configLoaded);
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.suggestedLangpack);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.configLoaded);
         ConnectionsManager.getInstance(currentAccount).updateDcSettings();
         LocaleController.getInstance().loadRemoteLanguages(currentAccount);
         checkContinueText();
@@ -470,6 +482,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     public void onFragmentDestroy() {
         super.onFragmentDestroy();
         destroyed = true;
+        AndroidUtilities.cancelRunOnUIThread(reloadGlTexturesRunnable);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.suggestedLangpack);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.configLoaded);
         MessagesController.getGlobalMainSettings().edit().putLong("intro_crashed_time", 0).apply();
@@ -587,13 +600,13 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 }
             };
 
-            headerTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            ThemeBind.textColor(headerTextView, Theme.key_windowBackgroundWhiteBlackText);
             headerTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 26);
             headerTextView.setTypeface(AndroidUtilities.bold());
             headerTextView.setGravity(Gravity.CENTER);
             frameLayout.addView(headerTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 18, 244, 18, 0));
 
-            messageTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            ThemeBind.textColor(messageTextView, Theme.key_windowBackgroundWhiteBlackText);
             messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
             messageTextView.setLineSpacing(dpf2(2.33f), 1f);
             messageTextView.setGravity(Gravity.CENTER);
@@ -961,14 +974,15 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     }
 
     private void updateColors(boolean fromTheme) {
-        startMessagingButtonBackground.setColors(new int[]{getThemedColor(Theme.key_featuredStickers_addButton), getThemedColor(Theme.key_featuredStickers_addButton2)});
+        startMessagingButtonBackground.setColors(new int[]{org.telegram.prive.PriveBrand.gold(), org.telegram.prive.PriveBrand.gold()}); // PRIVE gold
         logoDrawable.setColorFilter(Theme.multAlpha(getThemedColor(Theme.key_actionBarDefaultTitle), 0.9f), PorterDuff.Mode.MULTIPLY);
         fragmentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
         switchLanguageTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
-        startMessagingButton.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText));
+        startMessagingButton.setTextColor(org.telegram.prive.PriveBrand.GOLD_TEXT); // PRIVE
         startMessagingButton.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(24), Color.TRANSPARENT, Theme.getColor(Theme.key_featuredStickers_addButtonPressed)));
-        darkThemeDrawable.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_featuredStickers_addButton), PorterDuff.Mode.SRC_IN));
+        darkThemeDrawable.setColorFilter(new PorterDuffColorFilter(org.telegram.prive.PriveBrand.gold(), PorterDuff.Mode.SRC_IN)); // PRIVE
         bottomPages.invalidate();
+        glTexturesColor = Theme.getColor(Theme.key_windowBackgroundWhite);
         if (fromTheme) {
             if (eglThread != null) {
                 eglThread.postRunnable(()->{
@@ -989,6 +1003,96 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 messageTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
             }
         } else Intro.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+    }
+
+    private int glTexturesColor;
+    private final Runnable reloadGlTexturesRunnable = new Runnable() {
+        @Override
+        public void run() {
+            reloadGlTextures();
+        }
+    };
+
+    // last colors applied by onThemeColorsChanged(): avoids per-frame allocations
+    private int lastButtonColor1, lastButtonColor2, lastLogoColor, lastDarkThemeColor;
+
+    @Override
+    public void onThemeColorsChanged() {
+        try {
+            if (fragmentView == null) {
+                return;
+            }
+            final int buttonColor1 = org.telegram.prive.PriveBrand.gold(); // PRIVE gold
+            final int buttonColor2 = buttonColor1;
+            if (startMessagingButtonBackground != null && (buttonColor1 != lastButtonColor1 || buttonColor2 != lastButtonColor2)) {
+                lastButtonColor1 = buttonColor1;
+                lastButtonColor2 = buttonColor2;
+                startMessagingButtonBackground.setColors(new int[]{buttonColor1, buttonColor2});
+            }
+            final int logoColor = Theme.multAlpha(getThemedColor(Theme.key_actionBarDefaultTitle), 0.9f);
+            if (logoDrawable != null && logoColor != lastLogoColor) {
+                lastLogoColor = logoColor;
+                logoDrawable.setColorFilter(logoColor, PorterDuff.Mode.MULTIPLY);
+            }
+            fragmentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+            if (switchLanguageTextView != null) {
+                switchLanguageTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
+            }
+            if (startMessagingButton != null) {
+                startMessagingButton.setTextColor(org.telegram.prive.PriveBrand.GOLD_TEXT); // PRIVE
+                Theme.setSelectorDrawableColor(startMessagingButton.getBackground(), Theme.getColor(Theme.key_featuredStickers_addButtonPressed), true);
+            }
+            final int darkThemeColor = org.telegram.prive.PriveBrand.gold(); // PRIVE
+            if (darkThemeDrawable != null && darkThemeColor != lastDarkThemeColor) {
+                lastDarkThemeColor = darkThemeColor;
+                darkThemeDrawable.setColorFilter(new PorterDuffColorFilter(darkThemeColor, PorterDuff.Mode.SRC_IN));
+            }
+            if (bottomPages != null) {
+                bottomPages.invalidate();
+            }
+            if (viewPager != null) {
+                for (int i = 0; i < viewPager.getChildCount(); i++) {
+                    View ch = viewPager.getChildAt(i);
+                    TextView headerTextView = ch.findViewWithTag(pagerHeaderTag);
+                    if (headerTextView != null) {
+                        headerTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+                    }
+                    TextView messageTextView = ch.findViewWithTag(pagerMessageTag);
+                    if (messageTextView != null) {
+                        messageTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+                    }
+                }
+            }
+            if (eglThread != null && glTexturesColor != Theme.getColor(Theme.key_windowBackgroundWhite)) {
+                // textures are heavy: reload once the theme animation settled
+                AndroidUtilities.cancelRunOnUIThread(reloadGlTexturesRunnable);
+                AndroidUtilities.runOnUIThread(reloadGlTexturesRunnable, 100);
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    private void reloadGlTextures() {
+        try {
+            final int color = Theme.getColor(Theme.key_windowBackgroundWhite);
+            final EGLThread eglThread = this.eglThread;
+            if (eglThread == null || fragmentView == null || glTexturesColor == color) {
+                return;
+            }
+            glTexturesColor = color;
+            eglThread.postRunnable(() -> {
+                eglThread.loadTexture(R.drawable.intro_powerful_mask, 17, color, true);
+                eglThread.updatePowerfulTextures();
+
+                eglThread.loadTexture(eglThread.telegramMaskProvider, 23, true);
+                eglThread.updateTelegramTextures();
+
+                Intro.setBackgroundColor(color);
+            });
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
     }
 
     @Override

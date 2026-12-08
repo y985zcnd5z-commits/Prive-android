@@ -100,7 +100,7 @@ public final class PriveWcNotifier {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null || nm.getNotificationChannel(CHANNEL) != null) return;
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Website Connect chats", NotificationManager.IMPORTANCE_HIGH);
-        ch.setDescription("Messages in chats started from a website's Chat on Prive button");
+        ch.setDescription("Messages in chats started from a website's Chat on Prive+ button");
         ch.enableVibration(true);
         ch.setShowBadge(true);
         nm.createNotificationChannel(ch);

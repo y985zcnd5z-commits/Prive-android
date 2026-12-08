@@ -44,7 +44,7 @@ public class NotificationsService extends Service {
                 NotificationManager nm = getSystemService(NotificationManager.class);
                 if (nm != null && nm.getNotificationChannel(KEEPALIVE_CHANNEL) == null) {
                     NotificationChannel ch = new NotificationChannel(KEEPALIVE_CHANNEL, "Background connection", NotificationManager.IMPORTANCE_MIN);
-                    ch.setDescription("Keeps Prive connected so messages arrive instantly. You can hide this notification in the system settings.");
+                    ch.setDescription("Keeps Prive+ connected so messages arrive instantly. You can hide this notification in the system settings.");
                     ch.setShowBadge(false);
                     nm.createNotificationChannel(ch);
                 }
@@ -53,7 +53,7 @@ public class NotificationsService extends Service {
             Notification n = new NotificationCompat.Builder(this, KEEPALIVE_CHANNEL)
                     .setSmallIcon(R.drawable.notification)
                     .setColor(0xFFC9A86A)
-                    .setContentTitle("Prive is connected")
+                    .setContentTitle("Prive+ is connected")
                     .setContentText("Messages arrive instantly")
                     .setPriority(NotificationCompat.PRIORITY_MIN)
                     .setOngoing(true)

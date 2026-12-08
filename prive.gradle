@@ -26,6 +26,13 @@ ext.priveApiHash = apiHash
 ext.priveServerUrl = priveVal('PRIVE_SERVER_URL', 'http://10.0.2.2:8787')
 ext.priveLinkKey = priveVal('PRIVE_APP_LINK_KEY', '')
 ext.priveAbis = priveVal('PRIVE_ABIS', '')
+// Prive secure connection (Europe): default MTProto proxy, on at first start (empty = feature off, row hidden)
+//   PRIVE_PROXY_HOST / PRIVE_PROXY_PORT / PRIVE_PROXY_SECRET (ee... FakeTLS secret) : keep them in prive.properties or env, never in git
+ext.priveProxyHost = priveVal('PRIVE_PROXY_HOST', '')
+def proxyPort = priveVal('PRIVE_PROXY_PORT', '0')
+ext.priveProxyPort = (proxyPort ==~ /\d+/) ? proxyPort : '0'
+ext.priveProxySecret = priveVal('PRIVE_PROXY_SECRET', '')
+if (!(ext.priveProxySecret ==~ /[0-9a-fA-F]*/)) { logger.warn("PRIVE: PRIVE_PROXY_SECRET must be hex -> secure connection off"); ext.priveProxySecret = '' }
 
 // ---- Firebase Cloud Messaging (optional) ----
 // Real pushes need Mark's own Firebase project. Provide its google-services.json via

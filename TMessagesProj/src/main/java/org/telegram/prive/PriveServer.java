@@ -65,6 +65,12 @@ public final class PriveServer {
         return u == null ? null : prefs().getString("token_" + u.id, null);
     }
 
+    /** Account deleted on the server: drop this Telegram user's Prive token and link secret from the device. */
+    public static void forgetCurrent() {
+        TLRPC.User u = currentTelegramUser();
+        if (u != null) prefs().edit().remove("token_" + u.id).remove("linkSecret_" + u.id).apply();
+    }
+
     /** Blocking: returns a token, linking first if needed. */
     public static String ensureToken() {
         String t = token();

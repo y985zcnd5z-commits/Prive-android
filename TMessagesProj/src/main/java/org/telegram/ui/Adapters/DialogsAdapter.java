@@ -52,6 +52,7 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_chatlists;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.ArchiveHintCell;
 import org.telegram.ui.Cells.DialogCell;
 import org.telegram.ui.Cells.DialogMeUrlCell;
@@ -110,7 +111,9 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             VIEW_TYPE_GRAY_SECTION = 20,
             VIEW_TYPE_FORWARD_TO_STORIES_CELL = 21,
             VIEW_TYPE_HEADER_3 = 22,
-            VIEW_TYPE_DIALOG_COMMUNITY = 23;
+            VIEW_TYPE_DIALOG_COMMUNITY = 23,
+            VIEW_TYPE_PRIVE_WEBSITE = 40, // PRIVE: website chat row
+            VIEW_TYPE_PRIVE_EMPTY = 41; // PRIVE: "No website chats yet" + Add website
 
     private Context mContext;
     private ArchiveHintCell archiveHintCell;
@@ -288,6 +291,19 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
         private boolean isFolder;
         TL_chatlists.TL_chatlists_chatlistUpdates chatlistUpdates;
         private int emptyType;
+        org.telegram.prive.PriveWebsiteChats.Chat priveChat; // PRIVE
+
+        public ItemInternal(org.telegram.prive.PriveWebsiteChats.Chat c) { // PRIVE: website chat row
+            super(VIEW_TYPE_PRIVE_WEBSITE, true);
+            this.priveChat = c;
+            Integer currentId = dialogsHeaderStableIds.get("prive:" + c.id);
+            if (currentId != null) {
+                stableId = currentId;
+            } else {
+                stableId = stableIdPointer++;
+                dialogsHeaderStableIds.put("prive:" + c.id, stableId);
+            }
+        }
 
         public ItemInternal(TL_chatlists.TL_chatlists_chatlistUpdates updates) {
             super(VIEW_TYPE_FOLDER_UPDATE_HINT, true);
@@ -425,6 +441,9 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                         isForumCell == itemInternal.isForumCell &&
                         pinned == itemInternal.pinned;
             }
+            if (viewType == VIEW_TYPE_PRIVE_WEBSITE) { // PRIVE
+                return priveChat != null && itemInternal.priveChat != null && priveChat.id.equals(itemInternal.priveChat.id);
+            }
             if (viewType == VIEW_TYPE_HEADER_2) {
                 return dialog != null && itemInternal.dialog != null && dialog.id == itemInternal.dialog.id && dialog.isFolder == itemInternal.dialog.isFolder;
             }
@@ -456,6 +475,9 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
 
         final ItemInternal item = itemInternals.get(i);
 
+        if (item.priveChat != null) { // PRIVE
+            return item.priveChat;
+        }
         if (item.title != null) {
             return item.title;
         } else if (item.chat != null) {
@@ -639,13 +661,49 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
         return viewType != VIEW_TYPE_FLICKER && viewType != VIEW_TYPE_EMPTY && viewType != VIEW_TYPE_DIVIDER &&
                 viewType != VIEW_TYPE_SHADOW && viewType != VIEW_TYPE_HEADER &&
                 viewType != VIEW_TYPE_LAST_EMPTY && viewType != VIEW_TYPE_NEW_CHAT_HINT && viewType != VIEW_TYPE_CONTACTS_FLICKER &&
-                viewType != VIEW_TYPE_REQUIREMENTS && viewType != VIEW_TYPE_REQUIRED_EMPTY && viewType != VIEW_TYPE_STORIES && viewType != VIEW_TYPE_ARCHIVE_FULLSCREEN && viewType != VIEW_TYPE_GRAY_SECTION;
+                viewType != VIEW_TYPE_REQUIREMENTS && viewType != VIEW_TYPE_REQUIRED_EMPTY && viewType != VIEW_TYPE_PRIVE_EMPTY && viewType != VIEW_TYPE_STORIES && viewType != VIEW_TYPE_ARCHIVE_FULLSCREEN && viewType != VIEW_TYPE_GRAY_SECTION;
+    }
+
+    private static final int SLOT_SHADOW_BACKGROUND = 101;
+
+    // keeps a gray CombinedDrawable(ColorDrawable, greydivider) background following the theme
+    private static void bindShadowBackground(View view, Drawable shadowDrawable) {
+        try {
+            if (shadowDrawable != null) {
+                ThemeBind.drawableColorFilter(view, shadowDrawable, Theme.key_windowBackgroundGrayShadow, PorterDuff.Mode.MULTIPLY);
+            }
+            ThemeBind.custom(view, SLOT_SHADOW_BACKGROUND, Theme.key_windowBackgroundGray, null, DialogsAdapter::getShadowBackgroundColor, DialogsAdapter::setShadowBackgroundColor);
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    private static int getShadowBackgroundColor(View view) {
+        final Drawable background = view.getBackground();
+        if (background instanceof CombinedDrawable && ((CombinedDrawable) background).getBackgroundDrawable() instanceof ColorDrawable) {
+            return ((ColorDrawable) ((CombinedDrawable) background).getBackgroundDrawable()).getColor();
+        }
+        return 0;
+    }
+
+    private static void setShadowBackgroundColor(View view, int color) {
+        final Drawable background = view.getBackground();
+        if (background instanceof CombinedDrawable && ((CombinedDrawable) background).getBackgroundDrawable() instanceof ColorDrawable) {
+            ((ColorDrawable) ((CombinedDrawable) background).getBackgroundDrawable()).setColor(color);
+            view.invalidate();
+        }
     }
 
     @Override
     public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup viewGroup, int viewType) {
         View view;
         switch (viewType) {
+            case VIEW_TYPE_PRIVE_WEBSITE: // PRIVE
+                view = new org.telegram.prive.PriveWebsiteChatCell(mContext);
+                break;
+            case VIEW_TYPE_PRIVE_EMPTY: // PRIVE
+                view = org.telegram.prive.PriveChatListHooks.createEmptyView(mContext, parentFragment);
+                break;
             case VIEW_TYPE_DIALOG_COMMUNITY:
                 DialogCell dialogCell2 = new DialogCell(parentFragment, mContext, true, false, currentAccount, null);
                 if (communityId != 0) {
@@ -677,7 +735,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                     view = dialogCell;
                 }
                 if (dialogsType == DialogsActivity.DIALOGS_TYPE_BOT_REQUEST_PEER) {
-                    view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+                    ThemeBind.backgroundColor(view, Theme.key_windowBackgroundWhite);
                 }
                 break;
             case VIEW_TYPE_REQUIREMENTS:
@@ -704,7 +762,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                 TextView textView = new TextView(mContext);
                 textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
                 textView.setTypeface(AndroidUtilities.bold());
-                textView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader));
+                ThemeBind.textColor(textView, Theme.key_windowBackgroundWhiteBlueHeader);
                 textView.setText(getString(R.string.RecentlyViewedHide));
                 textView.setGravity((LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL);
                 headerCell.addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.TOP, 17, 15, 17, 0));
@@ -725,9 +783,9 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                         super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(12), MeasureSpec.EXACTLY));
                     }
                 };
-                frameLayout.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
+                ThemeBind.backgroundColor(frameLayout, Theme.key_windowBackgroundGray);
                 View v = new View(mContext);
-                v.setBackgroundDrawable(Theme.getThemedDrawableByKey(mContext, R.drawable.greydivider, Theme.key_windowBackgroundGrayShadow));
+                ThemeBind.themedBackground(v, mContext, R.drawable.greydivider, Theme.key_windowBackgroundGrayShadow);
                 frameLayout.addView(v, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
                 view = frameLayout;
                 break;
@@ -772,6 +830,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                 CombinedDrawable combinedDrawable = new CombinedDrawable(new ColorDrawable(Theme.getColor(Theme.key_windowBackgroundGray)), drawable);
                 combinedDrawable.setFullsize(true);
                 view.setBackgroundDrawable(combinedDrawable);
+                bindShadowBackground(view, drawable);
                 break;
             }
             case VIEW_TYPE_ARCHIVE_FULLSCREEN:
@@ -839,6 +898,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                 CombinedDrawable combinedDrawable = new CombinedDrawable(new ColorDrawable(Theme.getColor(Theme.key_windowBackgroundGray)), drawable);
                 combinedDrawable.setFullsize(true);
                 view.setBackgroundDrawable(combinedDrawable);
+                bindShadowBackground(view, drawable);
                 break;
             }
             case VIEW_TYPE_FOLDER_UPDATE_HINT:
@@ -857,7 +917,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             default: {
                 view = new TextCell(mContext);
                 if (dialogsType == DialogsActivity.DIALOGS_TYPE_BOT_REQUEST_PEER) {
-                    view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+                    ThemeBind.backgroundColor(view, Theme.key_windowBackgroundWhite);
                 }
                 break;
             }
@@ -876,7 +936,17 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
 
     public int lastDialogsEmptyType = -1;
 
+    private boolean isUnreadOnlyList() {
+        return parentFragment != null && communityId == 0 && parentFragment.isDialogsTypeUnreadOnly(dialogsType);
+    }
+
     public int dialogsEmptyType() {
+        if (isUnreadOnlyList()) {
+            if (dialogsType == 0 || MessagesController.getInstance(currentAccount).isDialogsEndReached(folderId)) {
+                return DialogsEmptyCell.TYPE_FILTER_NO_UNREAD_CHATS;
+            }
+            return DialogsEmptyCell.TYPE_FILTER_ADDING_CHATS;
+        }
         if (dialogsType == 7 || dialogsType == 8) {
             if (MessagesController.getInstance(currentAccount).isDialogsEndReached(folderId)) {
                 return DialogsEmptyCell.TYPE_FILTER_NO_CHATS_TO_DISPLAY;
@@ -893,6 +963,10 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
     @Override
     public void onBindViewHolder(RecyclerView.ViewHolder holder, int i) {
         switch (holder.getItemViewType()) {
+            case VIEW_TYPE_PRIVE_WEBSITE: { // PRIVE
+                ((org.telegram.prive.PriveWebsiteChatCell) holder.itemView).setChat(itemInternals.get(i).priveChat);
+                break;
+            }
             case VIEW_TYPE_FORWARD_TO_STORIES_CELL: {
                 TLRPC.Dialog nextDialog = (TLRPC.Dialog) getItem(i + 1);
 
@@ -1003,7 +1077,10 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                         }
                     }
                     cell.setChecked(selectedDialogs.contains(dialog.id), false);
-                    if (i == 1 && parentFragment != null && parentFragment.isReplyTo && parentFragment.replyMessageAuthor != 0 && dialog.top_message == 0) {
+                    if (i == 1 && parentFragment != null && parentFragment.isReplyTo && parentFragment.replyChannelDirect != 0 && dialog.top_message == 0) {
+                        MessagesController.DialogFilter filter = getCurrentFilter();
+                        cell.setCustomMessage(filter == null || filter.isDefault() ? getString(R.string.ReplyDialogChannelDirectHint) : null);
+                    } else if (i == 1 && parentFragment != null && parentFragment.isReplyTo && parentFragment.replyMessageAuthor != 0 && dialog.top_message == 0) {
                         MessagesController.DialogFilter filter = getCurrentFilter();
                         if (filter == null || filter.isDefault()) {
                             cell.setCustomMessage(DialogObject.getStatus(parentFragment.replyMessageAuthor));
@@ -1036,7 +1113,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                 DialogsEmptyCell cell = (DialogsEmptyCell) holder.itemView;
                 int fromDialogsEmptyType = lastDialogsEmptyType;
                 cell.setType(lastDialogsEmptyType = dialogsEmptyType(), isOnlySelect);
-                if (dialogsType != 7 && dialogsType != 8) {
+                if (dialogsType != 7 && dialogsType != 8 && lastDialogsEmptyType != DialogsEmptyCell.TYPE_FILTER_NO_UNREAD_CHATS) {
                     cell.setOnUtyanAnimationEndListener(() -> parentFragment.setScrollDisabled(false));
                     cell.setOnUtyanAnimationUpdateListener(progress -> parentFragment.setContactsAlpha(progress));
                     if (!cell.isUtyanAnimationTriggered() && dialogsCount == 0) {
@@ -1097,8 +1174,12 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             case VIEW_TYPE_HEADER_2: {
                 HeaderCell cell = (HeaderCell) holder.itemView;
                 cell.setTextSize(14);
-                cell.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
-                cell.setBackgroundColor(Theme.getColor(Theme.key_graySection));
+                if (cell.getTextView() != null) {
+                    ThemeBind.textColor(cell.getTextView(), Theme.key_windowBackgroundWhiteGrayText);
+                } else {
+                    cell.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+                }
+                ThemeBind.backgroundColor(cell, Theme.key_graySection);
                 switch (((DialogsActivity.DialogsHeader) getItem(i)).headerType) {
                     case DialogsActivity.DialogsHeader.HEADER_TYPE_MY_CHANNELS:
                         cell.setText(getString(R.string.MyChannels));
@@ -1116,7 +1197,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                 GraySectionCell cell = (GraySectionCell) holder.itemView;
                 if (parentFragment != null && parentFragment.isReplyTo) {
                     if (i == 0) {
-                        cell.setText(getString(R.string.ReplyDialogMessageAuthor));
+                        cell.setText(getString(parentFragment.replyChannelDirect != 0 ? R.string.ReplyDialogChannelDirect : R.string.ReplyDialogMessageAuthor));
                     } else {
                         cell.setText(getString(R.string.ReplyDialogYourChats));
                     }
@@ -1137,6 +1218,9 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                     arrowDrawable.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText4), PorterDuff.Mode.MULTIPLY));
                 }
                 TextView textView = cell.getTextView();
+                if (textView != null) {
+                    ThemeBind.drawableColorFilter(textView, arrowDrawable, Theme.key_windowBackgroundWhiteGrayText4, PorterDuff.Mode.MULTIPLY);
+                }
                 textView.setCompoundDrawablePadding(AndroidUtilities.dp(4));
                 textView.setCompoundDrawablesWithIntrinsicBounds(null, null, parentFragment != null && parentFragment.storiesEnabled ? null : arrowDrawable, null);
                 textView.getLayoutParams().width = LayoutHelper.WRAP_CONTENT;
@@ -1632,6 +1716,9 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             return;
         }
 
+        if (org.telegram.prive.PriveChatListHooks.telegramHidden(dialogsType, folderId)) { // PRIVE: Telegram hidden -> no contact suggestions
+            onlineContacts = null;
+        } else
         if (!hasHints && dialogsType == 0 && folderId == 0 && messagesController.isDialogsEndReached(folderId) && !forceUpdatingContacts) {
             if (messagesController.getAllFoldersDialogsCount() <= 10 && ContactsController.getInstance(currentAccount).doneLoadingContacts && !ContactsController.getInstance(currentAccount).contacts.isEmpty()) {
                 onlineContacts = new ArrayList<>(ContactsController.getInstance(currentAccount).contacts);
@@ -1655,18 +1742,19 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
         }
 
         final MessagesController.DialogFilter filter = getCurrentFilter();
-        if ((filter == null || filter.isDefault()) && parentFragment != null && parentFragment.isReplyTo && parentFragment.replyMessageAuthor != 0) {
+        if ((filter == null || filter.isDefault()) && parentFragment != null && parentFragment.isReplyTo && (parentFragment.replyChannelDirect != 0 || parentFragment.replyMessageAuthor != 0)) {
+            final long pinnedDialogId = parentFragment.replyChannelDirect != 0 ? parentFragment.replyChannelDirect : parentFragment.replyMessageAuthor;
             itemInternals.add(new ItemInternal(VIEW_TYPE_GRAY_SECTION));
             TLRPC.Dialog foundDialog = null;
             for (int i = 0; i < array.size(); ++i) {
-                if (array.get(i).id == parentFragment.replyMessageAuthor) {
+                if (array.get(i).id == pinnedDialogId) {
                     foundDialog = array.get(i);
                     break;
                 }
             }
             if (foundDialog == null) {
                 foundDialog = new TLRPC.TL_dialog();
-                foundDialog.id = parentFragment.replyMessageAuthor;
+                foundDialog.id = pinnedDialogId;
             }
             itemInternals.add(new ItemInternal(VIEW_TYPE_DIALOG, foundDialog));
             itemInternals.add(new ItemInternal(VIEW_TYPE_GRAY_SECTION));
@@ -1715,8 +1803,22 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             return;
         }
 
+        // the All chats list in the "Show Unread" mode keeps the archive row, which is no chat
+        final boolean unreadOnly = isUnreadOnlyList();
+        boolean unreadOnlyEmpty = unreadOnly && dialogsCount > 0;
+        if (unreadOnlyEmpty) {
+            for (int k = 0; k < array.size(); k++) {
+                if (!(array.get(k) instanceof TLRPC.TL_dialogFolder)) {
+                    unreadOnlyEmpty = false;
+                    break;
+                }
+            }
+        }
+
         boolean stopUpdate = false;
-        if (dialogsCount == 0 && forceUpdatingContacts) {
+        if (org.telegram.prive.PriveChatListHooks.telegramHidden(dialogsType, folderId)) {
+            // PRIVE: website rows + Prive empty state only (added below)
+        } else if (dialogsCount == 0 && forceUpdatingContacts && !unreadOnly) {
             isEmpty = true;
             if (requestPeerType != null) {
                 itemInternals.add(new ItemInternal(VIEW_TYPE_REQUIRED_EMPTY));
@@ -1726,7 +1828,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             itemInternals.add(new ItemInternal(VIEW_TYPE_SHADOW));
             itemInternals.add(new ItemInternal(VIEW_TYPE_HEADER));
             itemInternals.add(new ItemInternal(VIEW_TYPE_CONTACTS_FLICKER));
-        } else if (onlineContacts != null && !onlineContacts.isEmpty() && dialogsType != 7 && dialogsType != 8) {
+        } else if (onlineContacts != null && !onlineContacts.isEmpty() && dialogsType != 7 && dialogsType != 8 && !unreadOnly) {
             if (dialogsCount == 0) {
                 isEmpty = true;
                 if (requestPeerType != null) {
@@ -1770,13 +1872,41 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             itemInternals.add(new ItemInternal(VIEW_TYPE_FORWARD_TO_STORIES_CELL));
         }
 
+        // PRIVE: website chats merged into the main All list (pinned on top, then by time); Telegram rows only when shown
+        final boolean priveMerge = org.telegram.prive.PriveChatListHooks.mergeWebsiteChats(dialogsType, folderId, communityId, filter);
+        final java.util.List<org.telegram.prive.PriveWebsiteChats.Chat> priveRows = priveMerge ? org.telegram.prive.PriveWebsiteChats.visible() : null;
+        int priveIdx = 0;
+        if (priveRows != null) {
+            while (priveIdx < priveRows.size() && priveRows.get(priveIdx).isPinned()) {
+                itemInternals.add(new ItemInternal(priveRows.get(priveIdx++)));
+            }
+        }
         if (!stopUpdate) {
             for (int k = 0; k < array.size(); k++) {
+                if (priveRows != null && !(array.get(k) instanceof TLRPC.TL_dialogFolder) && !array.get(k).pinned) {
+                    long tgMs = (long) array.get(k).last_message_date * 1000L;
+                    while (priveIdx < priveRows.size() && priveRows.get(priveIdx).lastAtMs >= tgMs) {
+                        itemInternals.add(new ItemInternal(priveRows.get(priveIdx++)));
+                    }
+                }
                 if (dialogsType == DialogsActivity.DIALOGS_TYPE_ADD_USERS_TO && array.get(k) instanceof DialogsActivity.DialogsHeader) {
                     itemInternals.add(new ItemInternal(VIEW_TYPE_HEADER_2, array.get(k)));
                 } else {
                     itemInternals.add(new ItemInternal(VIEW_TYPE_DIALOG, array.get(k)));
                 }
+            }
+            if (priveRows != null) {
+                while (priveIdx < priveRows.size()) {
+                    itemInternals.add(new ItemInternal(priveRows.get(priveIdx++)));
+                }
+            }
+            if (org.telegram.prive.PriveChatListHooks.telegramHidden(dialogsType, folderId)) {
+                // Telegram chats hidden: no loading rows, no Telegram empty state, no contact suggestions
+                if (priveRows == null || priveRows.isEmpty()) {
+                    itemInternals.add(new ItemInternal(VIEW_TYPE_PRIVE_EMPTY));
+                }
+                itemInternals.add(new ItemInternal(VIEW_TYPE_LAST_EMPTY));
+                return;
             }
 
             if (communityId == 0 && !forceShowEmptyCell && dialogsType != 7 && dialogsType != 8 && !MessagesController.getInstance(currentAccount).isDialogsEndReached(folderId)) {
@@ -1784,8 +1914,8 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                     itemInternals.add(new ItemInternal(VIEW_TYPE_FLICKER));
                 }
                 itemInternals.add(new ItemInternal(VIEW_TYPE_LAST_EMPTY));
-            } else if (dialogsCount == 0) {
-                isEmpty = true;
+            } else if (dialogsCount == 0 || unreadOnlyEmpty) {
+                isEmpty = dialogsCount == 0;
                 if (requestPeerType != null) {
                     itemInternals.add(new ItemInternal(VIEW_TYPE_REQUIRED_EMPTY));
                 } else {

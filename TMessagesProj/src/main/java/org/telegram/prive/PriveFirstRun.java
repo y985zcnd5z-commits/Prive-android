@@ -55,8 +55,8 @@ public final class PriveFirstRun {
         PriveConfig.setBatteryPrompted();
         new AlertDialog.Builder(a)
                 .setTitle("Get messages instantly")
-                .setMessage("Prive keeps a light connection open so new messages and Website Connect chats arrive right away, like WhatsApp. "
-                        + "Allow Prive to run in the background so Android doesn't pause it to save battery.")
+                .setMessage("Prive+ keeps a light connection open so new messages and Website Connect chats arrive right away, like WhatsApp. "
+                        + "Allow Prive+ to run in the background so Android doesn't pause it to save battery.")
                 .setPositiveButton("Allow", (d, w) -> requestExemption(a))
                 .setNegativeButton("Not now", null)
                 .show();

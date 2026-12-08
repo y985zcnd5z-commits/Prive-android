@@ -159,6 +159,7 @@ public class PriveSiteBrowserActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
                 String sc = u.getScheme() == null ? "" : u.getScheme().toLowerCase();
+                if (isTelegramLink(u)) { openInPrive(u); return true; } // t.me / telegram.me / tg:// open inside Prive+, never in Telegram or a browser
                 if ("http".equals(sc) || "https".equals(sc)) return false; // stay in-app
                 if ("prive".equals(sc) || "intent".equals(sc)) {
                     // A "Chat on Prive" button on this site: hand it to Website Connect.
@@ -302,5 +303,27 @@ public class PriveSiteBrowserActivity extends Activity {
     protected void onDestroy() {
         if (webView != null) { webView.destroy(); webView = null; }
         super.onDestroy();
+    }
+
+    /** t.me, telegram.me, telegram.dog (any path: usernames, +invites, joinchat, posts, bot ?start=) and tg:// links. */
+    static boolean isTelegramLink(Uri u) {
+        if (u == null) return false;
+        String sc = u.getScheme() == null ? "" : u.getScheme().toLowerCase();
+        if ("tg".equals(sc)) return true;
+        if (!"http".equals(sc) && !"https".equals(sc)) return false;
+        String h = u.getHost() == null ? "" : u.getHost().toLowerCase();
+        if (h.startsWith("www.")) h = h.substring(4);
+        return h.equals("t.me") || h.equals("telegram.me") || h.equals("telegram.dog") || h.endsWith(".t.me");
+    }
+
+    /** Hands the link to Prive+'s own Telegram link handling (LaunchActivity resolves usernames, invites, posts, bot starts). */
+    private void openInPrive(Uri u) {
+        try {
+            Intent i = new Intent(this, org.telegram.ui.LaunchActivity.class);
+            i.setAction(Intent.ACTION_VIEW);
+            i.setData(u);
+            i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(i);
+        } catch (Exception ignore) {}
     }
 }
