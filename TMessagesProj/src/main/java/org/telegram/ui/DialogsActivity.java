@@ -7085,6 +7085,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (priveSitesBar != null) {
             priveSitesBar.refresh();
             org.telegram.prive.PriveFirstRun.check(getParentActivity(), () -> { if (priveSitesBar != null) priveSitesBar.refresh(); });
+            org.telegram.prive.PriveWelcomeHooks.onSignedIn(this); // PRIVE t2883u: password setup chosen in the welcome flow
         }
         if (dialogStoriesCell != null) {
             dialogStoriesCell.onResume();
@@ -11253,6 +11254,25 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     private ArrayList<TLRPC.Dialog> botShareDialogs;
 
+    /** PRIVE: the dock / chip scope (Channels, Bots, Unread, websites only) over a Telegram dialog list; null = no filtering for the current scope. */
+    private static ArrayList<TLRPC.Dialog> priveScoped(ArrayList<TLRPC.Dialog> source, int currentAccount) {
+        final int priveScope = org.telegram.prive.PriveChatListHooks.scope();
+        if (priveScope == org.telegram.prive.PriveChatListHooks.SCOPE_ALL || priveScope == org.telegram.prive.PriveChatListHooks.SCOPE_TELEGRAM || source == null) return null;
+        MessagesController messagesController = AccountInstance.getInstance(currentAccount).getMessagesController();
+        ArrayList<TLRPC.Dialog> all = new ArrayList<>(source), out = new ArrayList<>(); // copy: the list changes on other threads
+        for (int i = 0; i < all.size(); i++) {
+            TLRPC.Dialog d = all.get(i);
+            if (d == null || d instanceof TLRPC.TL_dialogFolder) continue;
+            boolean keep;
+            if (priveScope == org.telegram.prive.PriveChatListHooks.SCOPE_CHANNELS) keep = d.id < 0 && ChatObject.isChannelAndNotMegaGroup(-d.id, currentAccount);
+            else if (priveScope == org.telegram.prive.PriveChatListHooks.SCOPE_BOTS) keep = d.id > 0 && UserObject.isBot(messagesController.getUser(d.id));
+            else if (priveScope == org.telegram.prive.PriveChatListHooks.SCOPE_UNREAD) keep = d.unread_count > 0 || d.unread_mark;
+            else keep = false; // websites only
+            if (keep) out.add(d);
+        }
+        return out;
+    }
+
     @NonNull
     public ArrayList<TLRPC.Dialog> getDialogsArray(int currentAccount, int dialogsType, int folderId, boolean frozen) {
         if (frozen && frozenDialogsList != null) {
@@ -11266,20 +11286,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (folderId == 0 && isAllChatsUnreadOnlyList()) {
                 return messagesController.dialogsUnreadOnly;
             }
-            final int priveScope = org.telegram.prive.PriveChatListHooks.scope();
-            if (folderId == 0 && priveScope != org.telegram.prive.PriveChatListHooks.SCOPE_ALL && priveScope != org.telegram.prive.PriveChatListHooks.SCOPE_TELEGRAM) {
-                ArrayList<TLRPC.Dialog> all = messagesController.getDialogs(folderId), out = new ArrayList<>();
-                for (int i = 0; i < all.size(); i++) {
-                    TLRPC.Dialog d = all.get(i);
-                    if (d instanceof TLRPC.TL_dialogFolder) continue;
-                    boolean keep;
-                    if (priveScope == org.telegram.prive.PriveChatListHooks.SCOPE_CHANNELS) keep = d.id < 0 && ChatObject.isChannelAndNotMegaGroup(-d.id, currentAccount);
-                    else if (priveScope == org.telegram.prive.PriveChatListHooks.SCOPE_BOTS) keep = d.id > 0 && UserObject.isBot(messagesController.getUser(d.id));
-                    else if (priveScope == org.telegram.prive.PriveChatListHooks.SCOPE_UNREAD) keep = d.unread_count > 0 || d.unread_mark;
-                    else keep = false; // websites only
-                    if (keep) out.add(d);
-                }
-                return out;
+            if (folderId == 0) {
+                ArrayList<TLRPC.Dialog> scoped = priveScoped(messagesController.getDialogs(folderId), currentAccount);
+                if (scoped != null) return scoped;
             }
             return messagesController.getDialogs(folderId);
         } else if (dialogsType == DIALOGS_TYPE_WIDGET || dialogsType == DIALOGS_TYPE_IMPORT_HISTORY) {
@@ -11320,6 +11329,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             return messagesController.dialogsGroupsOnly;
         } else if (dialogsType == 7 || dialogsType == 8) {
             MessagesController.DialogFilter dialogFilter = messagesController.selectedDialogFilter[dialogsType == 7 ? 0 : 1];
+            if (initialDialogsType != DIALOGS_TYPE_FORWARD && onlySelect == false && folderId == 0) {
+                // PRIVE: Channels / Bots / Unread also over Telegram's "All" page and over a Telegram folder
+                ArrayList<TLRPC.Dialog> scoped = priveScoped(dialogFilter == null || dialogFilter.isDefault() ? messagesController.getDialogs(folderId) : dialogFilter.dialogs, currentAccount);
+                if (scoped != null) return scoped;
+            }
             if (dialogFilter == null) {
                 return messagesController.getDialogs(folderId);
             } else {

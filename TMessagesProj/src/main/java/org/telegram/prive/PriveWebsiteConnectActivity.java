@@ -129,6 +129,13 @@ public class PriveWebsiteConnectActivity extends Activity {
             data = null;
             tab = "websites";
         }
+        // PRIVE t2849u: invite / connect tokens and "Connect your website" open the native screens (pref PriveConsentWeb = web pages)
+        if (data != null && !PriveConsentActivity.useWebScreens()) {
+            String claim = PriveNativeApi.claimToken(data);
+            if (claim != null) { PriveConsentActivity.open(this, claim); data = null; tab = "websites"; }
+            else if ("offer".equals(data.isHierarchical() ? data.getQueryParameter("as") : null)) { PriveConsentActivity.open(this, null); data = null; tab = "websites"; }
+            else if ("connect".equals(data.isHierarchical() ? data.getQueryParameter("as") : null)) { PriveConnectSiteActivity.open(this, null); data = null; tab = "websites"; }
+        }
         if (data != null) {
             // prive://connect?site=..&listing=..  or verified App Link https://priveconnect.com/app/?connect=..&listing=..
             String[] c = parseConnect(data);
@@ -241,7 +248,21 @@ public class PriveWebsiteConnectActivity extends Activity {
                 // Token goes in the fragment: never sent over the network as part of the URL.
                 url.append("#token=").append(Uri.encode(r.token));
                 webView.loadUrl(url.toString());
+                checkOffersOnce();
             });
+        });
+    }
+
+    private static boolean offersChecked;
+
+    /** t2849u: pending website offers ("this listing is yours") show the native consent once per app run. */
+    private void checkOffersOnce() {
+        if (offersChecked || PriveConsentActivity.useWebScreens()) return;
+        offersChecked = true;
+        Utilities.globalQueue.postRunnable(() -> {
+            int n = PriveNativeApi.identityOffers().length();
+            PriveDebugLog.log("link: website offers " + n);
+            if (n > 0) AndroidUtilities.runOnUIThread(() -> { if (!isFinishing()) PriveConsentActivity.open(this, null); });
         });
     }
 
@@ -301,6 +322,13 @@ public class PriveWebsiteConnectActivity extends Activity {
                 }
             } catch (Exception ignore) {}
             return true;
+        }
+        // PRIVE t2849u: the web page's invite / offer / Connect your website links open the native screens
+        if (isOwnOrigin(u) && !PriveConsentActivity.useWebScreens() && u.isHierarchical()) {
+            String claim = PriveNativeApi.claimToken(u);
+            if (claim != null) { PriveConsentActivity.open(this, claim); return true; }
+            if ("offer".equals(u.getQueryParameter("as"))) { PriveConsentActivity.open(this, null); return true; }
+            if ("connect".equals(u.getQueryParameter("as"))) { PriveConnectSiteActivity.open(this, null); return true; }
         }
         // Stay inside the Prive server; open anything else externally.
         if (isOwnOrigin(u)) return false;

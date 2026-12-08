@@ -170,14 +170,18 @@ public class PriveSiteBrowserActivity extends Activity {
             }
         });
         webView.addJavascriptInterface(new DockBridge(), "PriveDockNative");
+        // PRIVE t2849u: links the website's manifest maps to native screens open natively (fragment links too, via a click hook)
+        webView.addJavascriptInterface(new RouteBridge(), "PriveSiteRoute");
+        PriveSiteApp.prefetch(url);
         webView.setWebViewClient(new WebViewClient() {
             @Override public void onPageCommitVisible(WebView view, String u) { injectDockScript(); }
-            @Override public void onPageFinished(WebView view, String u) { injectDockScript(); }
+            @Override public void onPageFinished(WebView view, String u) { injectDockScript(); injectRouteScript(); }
             @Override public void onPageStarted(WebView view, String u, Bitmap f) { hideScroll = false; hideSheet = false; hidePage = false; applyDock(); }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
                 String sc = u.getScheme() == null ? "" : u.getScheme().toLowerCase();
                 if (isTelegramLink(u)) { openInPrive(u); return true; } // t.me / telegram.me / tg:// open inside Prive+, never in Telegram or a browser
+                if (("http".equals(sc) || "https".equals(sc)) && request.isForMainFrame() && PriveSiteApp.openIfNative(PriveSiteBrowserActivity.this, u.toString())) return true; // t2849u
                 if ("http".equals(sc) || "https".equals(sc)) return false; // stay in-app
                 if ("prive".equals(sc) || "intent".equals(sc)) {
                     // A "Chat on Prive" button on this site: hand it to Website Connect.
@@ -197,6 +201,7 @@ public class PriveSiteBrowserActivity extends Activity {
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         root.addView(sheet, slp);
         final int dockTab = getIntent().getIntExtra("dock", -1);
+        if (dockTab >= 0) websiteTabRef = new java.lang.ref.WeakReference<>(this); // t2849u: this is the Website tab
         if (dockTab >= 0) {
             dock = new PriveDock(this, this::onDockTab);
             dock.setSelected(dockTab);
@@ -293,6 +298,45 @@ public class PriveSiteBrowserActivity extends Activity {
         dockHandle.setVisibility(!show && !hideKeyboard && !hideSheet ? View.VISIBLE : View.GONE);
         int pad = Math.max(imeBottom, insetBottom + (show ? dp(72) : 0));
         if (sheet.getPaddingBottom() != pad) sheet.setPadding(0, 0, 0, pad);
+    }
+
+    // ---- t2849u (M0, A6): native website screens ----
+    private static java.lang.ref.WeakReference<PriveSiteBrowserActivity> websiteTabRef;
+
+    /** The open Website tab (the dock's Website / Account page), null when none. */
+    public static PriveSiteBrowserActivity websiteTab() {
+        PriveSiteBrowserActivity a = websiteTabRef == null ? null : websiteTabRef.get();
+        return a == null || a.isFinishing() || a.webView == null ? null : a;
+    }
+
+    /** true when url belongs to the site open in this tab (same host and port). */
+    public boolean showsSite(String url) {
+        if (webView == null) return false;
+        String cur = webView.getUrl();
+        if (cur == null) cur = getIntent().getStringExtra("url");
+        if (cur == null || url == null) return false;
+        Uri a = Uri.parse(cur), b = Uri.parse(url);
+        return a.getHost() != null && a.getHost().equalsIgnoreCase(b.getHost()) && a.getPort() == b.getPort();
+    }
+
+    /** A native website screen's web fallback / "Open on website": load it here. */
+    public void loadFromNative(String url) {
+        if (webView != null) webView.loadUrl(url);
+    }
+
+    private static final String ROUTE_JS = "(function(){if(window.__priveRoute)return;window.__priveRoute=1;document.addEventListener('click',function(e){" +
+            "var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a||a.target==='_blank'||!window.PriveSiteRoute)return;" +
+            "try{if(PriveSiteRoute.route(a.href)){e.preventDefault();e.stopPropagation();}}catch(x){}},true);})();";
+
+    private void injectRouteScript() {
+        if (webView != null && !PriveSiteApp.webOnly()) webView.evaluateJavascript(ROUTE_JS, null);
+    }
+
+    private final class RouteBridge {
+        @android.webkit.JavascriptInterface
+        public boolean route(String href) {
+            return href != null && PriveSiteApp.openIfNative(PriveSiteBrowserActivity.this, href);
+        }
     }
 
     private void injectDockScript() {
@@ -413,6 +457,7 @@ public class PriveSiteBrowserActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (websiteTabRef != null && websiteTabRef.get() == this) websiteTabRef = null;
         if (webView != null) { webView.destroy(); webView = null; }
         super.onDestroy();
     }

@@ -465,6 +465,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             justCreated = false;
         }
         AndroidUtilities.lockOrientation(getParentActivity(), ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        org.telegram.prive.PriveWelcomeHooks.onIntroResume(getParentActivity()); // PRIVE t2883u: first-launch welcome flow
     }
 
     @Override

@@ -827,6 +827,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items.add(SettingCell.Factory.of(904, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.settings_power, "Instant notifications", "Allow Prive+ in the background so messages aren't delayed"));
         }
         items.add(SettingCell.Factory.of(908, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.settings_faq, "About Prive+", "Unofficial Telegram client · open source (GPL)"));
+        items.add(SettingCell.Factory.of(912, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.msg_info, "Show welcome again", "The first-launch welcome screens")); // PRIVE t2883u
         items.add(SettingCell.Factory.of(910, IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom, R.drawable.msg_delete, "Delete Prive+ account", "Removes your Prive+ data · your Telegram account stays"));
         items.add(UItem.asShadow(null));
 
@@ -1056,6 +1057,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 break;
             case 904:
                 org.telegram.prive.PriveFirstRun.requestExemption(getParentActivity());
+                break;
+            case 912: // PRIVE t2883u: show the first-launch welcome flow again
+                org.telegram.prive.PriveWelcomeHooks.showAgain(this);
                 break;
             case 911: // PRIVE: Show Telegram chats
                 org.telegram.prive.PriveTelegramVisibility.setShown(!org.telegram.prive.PriveTelegramVisibility.isShown());

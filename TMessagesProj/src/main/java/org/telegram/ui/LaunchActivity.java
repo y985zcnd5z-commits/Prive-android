@@ -422,6 +422,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             registerDebugThemeReceiver();
         }
         org.telegram.prive.PriveDemo.maybeInstall(currentAccount); // PRIVE: debug-only offline UI demo
+        AndroidUtilities.runOnUIThread(() -> org.telegram.prive.PriveDemo.seedTelegram(currentAccount), 4000); // PRIVE: debug-only made-up Telegram chats + folders
         if (!UserConfig.getInstance(currentAccount).isClientActivated()) {
             Intent intent = getIntent();
             boolean isProxy = false;
@@ -7247,6 +7248,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
         LocationController.onAppResumed();
         checkWasMutedByAdmin(true);
+        org.telegram.prive.PriveAutoUpdate.onResume(this); // PRIVE: in-app update (sideloaded beta)
         //FileLog.d("UI resume time = " + (SystemClock.elapsedRealtime() - ApplicationLoader.startTime));
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.startAllHeavyOperations, 4096);
         MediaController.getInstance().setFeedbackView(feedbackView = actionBarLayout.getView(), true);

@@ -60,6 +60,7 @@ public class PushListenerController {
             SharedConfig.pushString = token;
             SharedConfig.pushType = pushType;
             if (pushType == PUSH_TYPE_FIREBASE) org.telegram.prive.PriveWcNotifier.registerFcm(token);
+            if (pushType == PUSH_TYPE_FIREBASE) org.telegram.prive.PriveTgPush.refresh("token", false); // PRIVE t2886u: Telegram pushes via the Prive relay (Web Push)
             for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
                 UserConfig userConfig = UserConfig.getInstance(a);
                 userConfig.registeredForPush = false;

@@ -36,6 +36,14 @@ public class GcmPushListenerService extends FirebaseMessagingService {
             org.telegram.prive.PriveWcNotifier.onFcmWake();
             return;
         }
+        if (data != null && "bridge".equals(data.get("prive"))) { // PRIVE t2886u: website-chat push from the relay -> fetch + show now
+            org.telegram.prive.PriveWcNotifier.onFcmWake();
+            return;
+        }
+        if (data != null && "test".equals(data.get("prive"))) { // PRIVE t2886u: relay test push, nothing Telegram to process
+            org.telegram.prive.PriveDebugLog.log("FCM relay test push received");
+            return;
+        }
         org.telegram.prive.PriveDebugLog.log("FCM push received (keys: " + (data == null ? "none" : data.keySet()) + ")"); // PRIVE
         PushListenerController.processRemoteMessage(PushListenerController.PUSH_TYPE_FIREBASE, data.get("p"), time);
     }

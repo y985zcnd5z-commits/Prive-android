@@ -73,6 +73,12 @@ public final class PriveServer {
         if (u != null) prefs().edit().remove("token_" + u.id).remove("linkSecret_" + u.id).apply();
     }
 
+    /** t2849u: drop only the stored server token (a 401 answer); the next call links again. */
+    public static void dropToken() {
+        TLRPC.User u = currentTelegramUser();
+        if (u != null) prefs().edit().remove("token_" + u.id).apply();
+    }
+
     /** Blocking: returns a token, linking first if needed. */
     public static String ensureToken() {
         String t = token();

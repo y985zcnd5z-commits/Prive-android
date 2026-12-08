@@ -60,4 +60,54 @@ public final class PriveDemo {
         ApplicationLoader.applicationContext.getSharedPreferences("prive_server", Context.MODE_PRIVATE).edit().putString("token_" + DEMO_USER_ID, "demo-token").apply();
         PriveDebugLog.log("demo: placeholder user installed (debug only)");
     }
+
+    /** DEBUG only: made-up Telegram chats (channels, groups, bots, people) and two made-up folders, for the Channels / Unread / Bots filter tests. files/prive_seed_tg marks it on. */
+    public static void seedTelegram(int account) {
+        if (!enabled() || !new File(ApplicationLoader.applicationContext.getFilesDir(), "prive_seed_tg").exists()) return;
+        org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
+            org.telegram.messenger.MessagesController mc = org.telegram.messenger.MessagesController.getInstance(account);
+            java.util.ArrayList<TLRPC.User> users = new java.util.ArrayList<>();
+            java.util.ArrayList<TLRPC.Chat> chats = new java.util.ArrayList<>();
+            java.util.ArrayList<TLRPC.Dialog> ds = new java.util.ArrayList<>();
+            int now = (int) (System.currentTimeMillis() / 1000);
+            // kind: 0 channel, 1 group, 2 bot, 3 person
+            String[] names = {"Seed News", "Seed Music", "Seed Sports", "Seed Team", "Seed Club", "Seed Helper", "Seed Weather", "Seed Ann", "Seed Ben", "Seed Cleo"};
+            int[] kinds = {0, 0, 0, 1, 1, 2, 2, 3, 3, 3};
+            int[] unread = {2, 0, 1, 3, 0, 1, 0, 0, 4, 0};
+            for (int i = 0; i < names.length; i++) {
+                long id = 880000001L + i;
+                TLRPC.Dialog d = new TLRPC.TL_dialog();
+                d.notify_settings = new TLRPC.TL_peerNotifySettings();
+                d.unread_count = unread[i];
+                d.last_message_date = now - i * 600;
+                d.top_message = 1000 + i;
+                if (kinds[i] <= 1) {
+                    TLRPC.TL_channel c = new TLRPC.TL_channel();
+                    c.id = id; c.title = names[i]; c.date = now; c.photo = new TLRPC.TL_chatPhotoEmpty();
+                    c.broadcast = kinds[i] == 0; c.megagroup = kinds[i] == 1; c.access_hash = 1;
+                    c.participants_count = 5;
+                    chats.add(c);
+                    d.id = -id;
+                    d.peer = new TLRPC.TL_peerChannel(); d.peer.channel_id = id;
+                } else {
+                    TLRPC.TL_user u = new TLRPC.TL_user();
+                    u.id = id; u.first_name = names[i]; u.access_hash = 1; u.bot = kinds[i] == 2; u.contact = kinds[i] == 3;
+                    u.status = new TLRPC.TL_userStatusEmpty();
+                    users.add(u);
+                    d.id = id;
+                    d.peer = new TLRPC.TL_peerUser(); d.peer.user_id = id;
+                }
+                ds.add(d);
+            }
+            java.util.ArrayList<org.telegram.messenger.MessagesController.DialogFilter> fs = new java.util.ArrayList<>();
+            org.telegram.messenger.MessagesController.DialogFilter all = new org.telegram.messenger.MessagesController.DialogFilter();
+            all.id = 0; all.name = "All chats"; all.flags = org.telegram.messenger.MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS; fs.add(all);
+            org.telegram.messenger.MessagesController.DialogFilter a = new org.telegram.messenger.MessagesController.DialogFilter();
+            a.id = 2; a.name = "Alpha"; a.flags = org.telegram.messenger.MessagesController.DIALOG_FILTER_FLAG_CHANNELS | org.telegram.messenger.MessagesController.DIALOG_FILTER_FLAG_GROUPS; fs.add(a);
+            org.telegram.messenger.MessagesController.DialogFilter b = new org.telegram.messenger.MessagesController.DialogFilter();
+            b.id = 3; b.name = "Beta"; b.flags = org.telegram.messenger.MessagesController.DIALOG_FILTER_FLAG_BOTS | org.telegram.messenger.MessagesController.DIALOG_FILTER_FLAG_CONTACTS; fs.add(b);
+            mc.priveDebugSeed(users, chats, ds, fs);
+            PriveDebugLog.log("demo: seeded " + ds.size() + " made-up telegram chats + 2 folders");
+        });
+    }
 }

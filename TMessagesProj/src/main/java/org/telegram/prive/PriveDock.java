@@ -48,7 +48,7 @@ public class PriveDock extends View {
         btp.setTextSize(dp(11));
         border.setStyle(Paint.Style.STROKE);
         border.setStrokeWidth(dp(1));
-        setLayerType(LAYER_TYPE_SOFTWARE, null); // shadow layer
+        setLayerType(LAYER_TYPE_SOFTWARE, null); // shadow layer (until the glass background is set)
         setContentDescription("Chats, Website, Account, Channels, Settings");
     }
 
@@ -58,7 +58,49 @@ public class PriveDock extends View {
 
     private static int gold(boolean dark) { return dark ? 0xFFF0C060 : 0xFFA87508; }
 
-    private float pad() { return dp(6); }
+    // Mark 12-08: transparent frosted glass like the iPhone. Android 12+: Telegram's blur3 glass of the page under the dock
+    // (set by MainTabsActivity), tinted fan night #1A140C / day cream ~40% with a ~15% hairline on top. Older Android: a
+    // translucent tint only. The list scrolls under it.
+    private boolean glass;
+    public static final int TINT_NIGHT = 0x661A140C, TINT_DAY = 0x6BF7F5F0;
+    public static final int HAIRLINE_NIGHT = 0x26FFFFFF, HAIRLINE_DAY = 0x26000000;
+
+    public static org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider glassProvider(Theme.ResourcesProvider rp) {
+        return new org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProviderBuilder(rp)
+                .setBackgroundColor((r, isDark) -> Theme.isCurrentThemeDark() ? TINT_NIGHT : TINT_DAY)
+                .setStrokeColorTop((r, isDark) -> Theme.isCurrentThemeDark() ? HAIRLINE_NIGHT : HAIRLINE_DAY)
+                .setStrokeColorBottom((r, isDark) -> Theme.isCurrentThemeDark() ? 0x0DFFFFFF : 0x0D000000)
+                .setShadowColor(0x1F000000, 0x40000000)
+                .setShadowLayer(dp(6), 0, dp(1.5f))
+                .setStrokeWidth(Math.max(1, dp(0.66f)), Math.max(1, dp(0.33f)))
+                .build();
+    }
+
+    /** The blurred page behind the dock (Android 12+). */
+    public void setGlass(android.graphics.drawable.Drawable d) {
+        glassDrawable = d;
+        applyGlass();
+    }
+
+    private android.graphics.drawable.Drawable glassDrawable;
+
+    /** Blur is off in Telegram's power saving / on low-end phones: then the glass would be the plain page colour, so use the tint. */
+    private void applyGlass() {
+        boolean want = glassDrawable != null && org.telegram.messenger.SharedConfig.chatBlurEnabled();
+        if (want == glass && getBackground() == (want ? glassDrawable : null)) return;
+        glass = want;
+        PriveDebugLog.log("dock: glass " + (want ? "blur" : "tint"));
+        setLayerType(glass ? LAYER_TYPE_NONE : LAYER_TYPE_SOFTWARE, null);
+        setBackground(glass ? glassDrawable : null);
+    }
+
+    @Override public void draw(Canvas canvas) {
+        applyGlass();
+        super.draw(canvas);
+    }
+
+    // same place as Telegram's tab bar (MAIN_TABS_MARGIN), so the glass capture of the page lines up
+    private float pad() { return dp(8); }
 
     private int itemAt(float x) {
         float p = pad(), w = (getWidth() - 2 * p) / 5f;
@@ -84,11 +126,14 @@ public class PriveDock extends View {
         float p = pad(), w = getWidth(), h = getHeight();
         r.set(p, p, w - p, h - p);
         float rad = (h - 2 * p) / 2f;
-        bg.setColor(dark ? 0xF21A1B24 : 0xF7FCFBF8);
-        bg.setShadowLayer(dp(8), 0, dp(2), dark ? 0x66000000 : 0x26000000);
-        canvas.drawRoundRect(r, rad, rad, bg);
-        border.setColor(dark ? 0x1FFFFFFF : 0xFFE6E1D6);
-        canvas.drawRoundRect(r, rad, rad, border);
+        if (!glass) {
+            // no blur (Android 11 and older): a translucent fan tint, a hairline on top
+            bg.setColor(dark ? 0xD91A140C : 0xD9F7F5F0);
+            bg.setShadowLayer(dp(8), 0, dp(2), dark ? 0x66000000 : 0x26000000);
+            canvas.drawRoundRect(r, rad, rad, bg);
+            border.setColor(dark ? HAIRLINE_NIGHT : HAIRLINE_DAY);
+            canvas.drawRoundRect(r, rad, rad, border);
+        }
         float iw = (w - 2 * p) / 5f;
         int normal = dark ? 0xFFFFFFFF : 0xFF1C1D22; // Mark 12:31: unselected bright white on the dark bar
         for (int i = 0; i < 5; i++) {
@@ -141,7 +186,7 @@ public class PriveDock extends View {
                     Paint gap = new Paint(Paint.ANTI_ALIAS_FLAG);
                     gap.setStyle(Paint.Style.STROKE);
                     gap.setStrokeWidth(2.2f);
-                    gap.setColor(Theme.isCurrentThemeDark() ? 0xFF1A1B24 : 0xFFFCFBF8);
+                    gap.setColor(Theme.isCurrentThemeDark() ? 0xFF2A2217 : 0xFFF7F5F0);
                     c.drawRoundRect(new RectF(1.4f, 3.2f, 16.4f, 14.4f), 5.4f, 5.4f, gap);
                 }
                 c.drawPath(path, ip);

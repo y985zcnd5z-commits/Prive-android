@@ -126,6 +126,18 @@
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode"
             android:windowSoftInputMode="adjustResize" />
         <receiver android:name="org.telegram.prive.PriveWcNotifier$Action" android:exported="false" />
+        <!-- PRIVE t2849u (M0): native consent, Connect your website, website screens; debug-only prive://siteapp link -->
+        <activity android:name="org.telegram.prive.PriveConsentActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize" android:windowSoftInputMode="adjustResize" />
+        <activity android:name="org.telegram.prive.PriveConnectSiteActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize" android:windowSoftInputMode="adjustResize" />
+        <activity android:name="org.telegram.prive.PriveSiteScreenActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize" android:windowSoftInputMode="adjustResize" />
+        <activity android:name="org.telegram.prive.PriveSiteLinkActivity" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:noHistory="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="prive" android:host="siteapp" />
+            </intent-filter>
+        </activity>
         <activity
             android:name="org.telegram.prive.PriveWebsiteConnectActivity"
             android:exported="true"

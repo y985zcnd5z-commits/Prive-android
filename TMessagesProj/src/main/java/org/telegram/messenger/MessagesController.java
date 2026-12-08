@@ -20556,6 +20556,29 @@ public class MessagesController extends BaseController implements NotificationCe
     }
     
     
+    /** PRIVE: DEBUG-only test aid (PriveDemo.seedTelegram): made-up Telegram dialogs, no network. */
+    public void priveDebugSeed(ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats, ArrayList<TLRPC.Dialog> ds, ArrayList<DialogFilter> filters) {
+        if (!BuildConfig.DEBUG) return;
+        putUsers(users, true);
+        putChats(chats, true);
+        for (TLRPC.Dialog d : ds) {
+            dialogs_dict.put(d.id, d);
+            allDialogs.add(d);
+        }
+        dialogFilters.clear();
+        dialogFiltersById.clear();
+        for (DialogFilter f : filters) {
+            f.order = dialogFilters.size();
+            dialogFilters.add(f);
+            dialogFiltersById.put(f.id, f);
+        }
+        dialogFiltersLoaded = true;
+        dialogsLoaded = true;
+        sortDialogs(null);
+        getNotificationCenter().postNotificationName(NotificationCenter.dialogFiltersUpdated);
+        getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
+    }
+
     public void sortDialogs(LongSparseArray<TLRPC.Chat> chatsDict) {
         if (chatsDict == null && ApplicationLoader.mainInterfacePaused) {
             return;

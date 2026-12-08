@@ -447,7 +447,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         fadeView = new FadeView(context);
         BlurredBackgroundWithFadeDrawable fadeDrawable = new BlurredBackgroundWithFadeDrawable(iBlur3FactoryFade.create(fadeView, null));
-        fadeDrawable.setFadeHeight(dp(60), true);
+        fadeDrawable.setFadeHeight(dp(16), true); // PRIVE: only a short fade under the glass dock, so the list shows through it (was 60)
         fadeView.setBackground(fadeDrawable);
 
         contentView.addView(fadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.BOTTOM));
@@ -459,6 +459,13 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         // PRIVE: the iPhone dock (Chats · Website · Account · Channels · Settings) replaces Telegram's tab bar
         priveDock = new org.telegram.prive.PriveDock(context, this::onPriveDock);
         tabsViewWrapper.addView(priveDock, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 10, 0, 10, 0));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // PRIVE: frosted glass dock — the blurred page under it, fan tint (see PriveDock.glassProvider)
+            priveDockGlass = iBlur3FactoryGlass.create(priveDock, org.telegram.prive.PriveDock.glassProvider(resourceProvider));
+            priveDockGlass.setRadius(dp(DialogsActivity.MAIN_TABS_HEIGHT / 2f));
+            priveDockGlass.setPadding(dp(DialogsActivity.MAIN_TABS_MARGIN));
+            priveDock.setGlass(priveDockGlass);
+        }
         contentView.addView(tabsViewWrapper, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM));
 
         updateLayoutWrapper = new UpdateLayoutWrapper(context);
@@ -1018,7 +1025,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         ViewGroup.MarginLayoutParams lp;
         {
-            final int height = navigationBarHeight + updateLayoutHeight + dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS);
+            // PRIVE: the fade stops under the dock (nav bar + the dock's bottom margin), the glass dock shows the list behind it
+            final int height = navigationBarHeight + updateLayoutHeight + (priveDock != null ? dp(DialogsActivity.MAIN_TABS_MARGIN + 8) : dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS));
             lp = (ViewGroup.MarginLayoutParams) fadeView.getLayoutParams();
             if (lp.height != height) {
                 lp.height = height;
@@ -1271,6 +1279,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     /* PRIVE: dock */
     private org.telegram.prive.PriveDock priveDock;
+    private BlurredBackgroundDrawable priveDockGlass;
 
     public void priveUpdateDockBadge() {
         if (priveDock == null) return;
@@ -1508,6 +1517,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         blur3_updateFadeColors();
         if (tabsViewBackground != null) {
             tabsViewBackground.updateColors();
+        }
+        if (priveDockGlass != null) {
+            priveDockGlass.updateColors();
+            priveDock.invalidate();
         }
         blur3_invalidateBlur();
         if (fadeView != null) {
