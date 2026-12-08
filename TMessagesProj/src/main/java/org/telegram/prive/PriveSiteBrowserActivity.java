@@ -57,9 +57,13 @@ public class PriveSiteBrowserActivity extends Activity {
 
     public static void open(Context ctx, String url, String name) { open(ctx, url, name, null); }
 
-    public static void open(Context ctx, String url, String name, String icon) {
+    public static void open(Context ctx, String url, String name, String icon) { open(ctx, url, name, icon, -1); }
+
+    /** dockTab = PriveDock.WEBSITE / ACCOUNT when opened from the dock: the page shows the dock (with auto-hide), like the iPhone tabs. */
+    public static void open(Context ctx, String url, String name, String icon, int dockTab) {
         if (TextUtils.isEmpty(url)) return;
         Intent i = new Intent(ctx, PriveSiteBrowserActivity.class);
+        if (dockTab >= 0) i.putExtra("dock", dockTab);
         i.putExtra("url", url);
         i.putExtra("name", name);
         if (!TextUtils.isEmpty(icon) && !"null".equals(icon)) i.putExtra("icon", icon);
@@ -77,13 +81,23 @@ public class PriveSiteBrowserActivity extends Activity {
     private boolean closing, haveFavicon;
     private static final int DIM = 0x99000000;
 
+    // ---- dock + auto-hide (iPhone t2862u: scroll / keyboard / sheet / page reasons; handle tap brings it back) ----
+    private PriveDock dock;
+    private View dockHandle;
+    private boolean hideScroll, hideKeyboard, hideSheet, hidePage, dockShown = true;
+    private int insetBottom, imeBottom;
+    private String dockJs;
+    /** A dock item picked here for the main screen (Chats / Channels / Settings); MainTabsActivity takes it on resume. */
+    public static volatile int pendingMainTab = -1;
+
     @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         String url = getIntent().getStringExtra("url");
         String name = getIntent().getStringExtra("name");
-        int bg = PriveConfig.bg(), fg = PriveConfig.fg(), gold = PriveConfig.gold();
+        final boolean light = !org.telegram.ui.ActionBar.Theme.isCurrentThemeDark(); // follow the app's day / night theme
+        int bg = light ? 0xFFF7F5F0 : 0xFF0A0B12, fg = light ? 0xFF0A0B12 : 0xFFF3EDE2, gold = light ? 0xFFA87508 : 0xFFF0C060;
 
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         root = new FrameLayout(this);
@@ -106,7 +120,7 @@ public class PriveSiteBrowserActivity extends Activity {
         favView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         GradientDrawable fbg = new GradientDrawable();
         fbg.setShape(GradientDrawable.OVAL);
-        fbg.setColor(PriveConfig.card());
+        fbg.setColor(light ? 0xFFFFFFFF : 0xFF10121C);
         favView.setBackground(fbg);
         favView.setClipToOutline(true);
         favView.setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -155,7 +169,11 @@ public class PriveSiteBrowserActivity extends Activity {
                 if (!haveFavicon && icon != null) { favView.setImageBitmap(icon); haveFavicon = true; }
             }
         });
+        webView.addJavascriptInterface(new DockBridge(), "PriveDockNative");
         webView.setWebViewClient(new WebViewClient() {
+            @Override public void onPageCommitVisible(WebView view, String u) { injectDockScript(); }
+            @Override public void onPageFinished(WebView view, String u) { injectDockScript(); }
+            @Override public void onPageStarted(WebView view, String u, Bitmap f) { hideScroll = false; hideSheet = false; hidePage = false; applyDock(); }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
                 String sc = u.getScheme() == null ? "" : u.getScheme().toLowerCase();
@@ -178,8 +196,32 @@ public class PriveSiteBrowserActivity extends Activity {
 
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         root.addView(sheet, slp);
+        final int dockTab = getIntent().getIntExtra("dock", -1);
+        if (dockTab >= 0) {
+            dock = new PriveDock(this, this::onDockTab);
+            dock.setSelected(dockTab);
+            root.addView(dock, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(72), Gravity.BOTTOM));
+            dockHandle = new View(this) {
+                final android.graphics.Paint hp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                @Override protected void onDraw(android.graphics.Canvas c) {
+                    hp.setColor(light ? 0x660A0B12 : 0x99FFFFFF);
+                    float w = dp(44), h = dp(5), x = (getWidth() - w) / 2f, y = getHeight() - h - dp(8);
+                    c.drawRoundRect(x, y, x + w, y + h, h / 2f, h / 2f, hp);
+                }
+            };
+            dockHandle.setContentDescription("Show dock");
+            dockHandle.setOnClickListener(v -> { hideScroll = false; hidePage = false; resetScrollJs(); applyDock(); });
+            dockHandle.setVisibility(View.GONE);
+            root.addView(dockHandle, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28), Gravity.BOTTOM));
+            try (InputStream in = getAssets().open("prive_dockhide.js")) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[4096]; int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                dockJs = bo.toString("UTF-8");
+            } catch (Exception ignore) {}
+        }
         setContentView(root);
-        if (PriveConfig.isLight() && android.os.Build.VERSION.SDK_INT >= 23) getWindow().getDecorView().setSystemUiVisibility(getWindow().getDecorView().getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        if (light && android.os.Build.VERSION.SDK_INT >= 23) getWindow().getDecorView().setSystemUiVisibility(getWindow().getDecorView().getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
 
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
             androidx.core.graphics.Insets b = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
@@ -188,7 +230,17 @@ public class PriveSiteBrowserActivity extends Activity {
             lp.topMargin = b.top + dp(6);   // like Telegram's full-size mini app sheet: just below the status bar
             lp.leftMargin = b.left; lp.rightMargin = b.right;
             sheet.setLayoutParams(lp);
-            sheet.setPadding(0, 0, 0, Math.max(b.bottom, ime.bottom));
+            insetBottom = b.bottom;
+            imeBottom = ime.bottom;
+            if (dock != null) {
+                hideKeyboard = ime.bottom > 0;
+                dock.setPadding(0, 0, 0, 0);
+                ((FrameLayout.LayoutParams) dock.getLayoutParams()).bottomMargin = b.bottom;
+                ((FrameLayout.LayoutParams) dockHandle.getLayoutParams()).bottomMargin = b.bottom;
+                applyDock();
+            } else {
+                sheet.setPadding(0, 0, 0, Math.max(b.bottom, ime.bottom));
+            }
             return WindowInsetsCompat.CONSUMED;
         });
 
@@ -225,6 +277,66 @@ public class PriveSiteBrowserActivity extends Activity {
 
         // slide up
         root.post(() -> { setOffset(root.getHeight()); animateTo(0, null); });
+    }
+
+    /** Show or hide the dock for the current reasons; the page's bottom inset follows the dock. */
+    private void applyDock() {
+        if (dock == null) return;
+        final boolean show = !(hideScroll || hideKeyboard || hideSheet || hidePage);
+        if (show != dockShown) {
+            dockShown = show;
+            dock.animate().translationY(show ? 0 : dp(72) + insetBottom).alpha(show ? 1f : 0f).setDuration(220)
+                    .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).start();
+            dock.setEnabled(show);
+        }
+        // the handle only when the dock is hidden by scrolling or by the page (not under the keyboard or a sheet)
+        dockHandle.setVisibility(!show && !hideKeyboard && !hideSheet ? View.VISIBLE : View.GONE);
+        int pad = Math.max(imeBottom, insetBottom + (show ? dp(72) : 0));
+        if (sheet.getPaddingBottom() != pad) sheet.setPadding(0, 0, 0, pad);
+    }
+
+    private void injectDockScript() {
+        if (dock == null || webView == null || dockJs == null) return;
+        webView.evaluateJavascript(dockJs, null);
+    }
+
+    private void resetScrollJs() {
+        if (webView != null) webView.evaluateJavascript("window.__priveDockScrollReset && window.__priveDockScrollReset();", null);
+    }
+
+    /** JS -> native: {k:"scroll"|"sheet", hidden} from the injected script; {hidden} without k = the page's own request. */
+    private final class DockBridge {
+        @android.webkit.JavascriptInterface
+        public void post(String json) {
+            try {
+                org.json.JSONObject o = new org.json.JSONObject(json);
+                final String k = o.optString("k", "page");
+                final boolean hidden = o.optBoolean("hidden", false);
+                AndroidUtilities.runOnUIThread(() -> {
+                    if ("scroll".equals(k)) hideScroll = hidden;
+                    else if ("sheet".equals(k)) hideSheet = hidden;
+                    else hidePage = hidden;
+                    applyDock();
+                });
+            } catch (Exception ignore) {}
+        }
+    }
+
+    private void onDockTab(int item) {
+        if (item == PriveDock.WEBSITE || item == PriveDock.ACCOUNT) {
+            int cur = getIntent().getIntExtra("dock", -1);
+            String base = getIntent().getStringExtra("url");
+            if (base != null) base = base.replace("?prive_open=account", "").replace("&prive_open=account", "");
+            if (item == PriveDock.ACCOUNT && base != null) base = base + (base.contains("?") ? "&" : "?") + "prive_open=account";
+            if (base != null && webView != null) webView.loadUrl(base);
+            getIntent().putExtra("dock", item);
+            dock.setSelected(item);
+            hideScroll = false; hidePage = false; applyDock();
+            return;
+        }
+        pendingMainTab = item;
+        finish();
+        overridePendingTransition(0, 0);
     }
 
     private static String hostOf(String url) {

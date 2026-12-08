@@ -77,7 +77,7 @@ public class PriveWebsiteChatCell extends View {
         if (chat == null) return;
         final boolean rtl = LocaleController.isRTL;
         final int w = getMeasuredWidth();
-        final int accent = PriveBrand.accent(chat.otherSideIsCreatorOrTeam());
+        final int accent = chat.otherSideIsCreatorOrTeam() ? PriveBrand.PINK : PriveBrand.GOLD_NIGHT; // iPhone rows: #F0C060 in day and night (PriveWebsiteChatItem.swift)
         final float cy = dp(36);
         final float ax = rtl ? w - dp(10) - dp(56) : dp(10);
 

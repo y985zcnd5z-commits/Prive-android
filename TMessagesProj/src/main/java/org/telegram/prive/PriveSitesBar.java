@@ -1,35 +1,25 @@
 /*
- * Prive — unofficial Telegram client. GPL v2 or later.
- * Top of the chat list (DialogsActivity top panel), replacing Telegram Stories and folder tabs:
- *  1. website updates as a stories row: each followed website is a circle (icon, name below), gold ring when it has
- *     unseen updates; tap = full-screen story viewer (PriveWebsiteConnectActivity -> /app?stories=feed).
- *  2. four fixed filter tabs in one rounded pill (Telegram iOS style): All, Channels, Websites, Bots.
+ * Prive+ — unofficial Telegram client. GPL v2 or later.
+ * Top of the chat list (DialogsActivity top panel): the iPhone Prive+ filter chips (PriveFilterBar.swift).
+ *   [All] [Unread] ( [plane] [globe] only while Telegram chats are shown )
+ * Selected = gold #F0C060 fill with dark #1A140C label. Unselected night = white 14% fill, white 10% border, white label;
+ * unselected day = white fill, dark 18% border, dark label. 36dp tall capsules, 8dp apart, no surrounding capsule.
+ * No stories row (Telegram stories and website status circles are hidden, like iOS when there is nothing to show).
  */
 package org.telegram.prive;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.drawable.GradientDrawable;
-import android.text.TextUtils;
-import android.util.LruCache;
-import android.util.TypedValue;
-import android.view.Gravity;
-import android.view.View;
-import android.widget.FrameLayout;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.text.TextPaint;
 import android.widget.HorizontalScrollView;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.Utilities;
-
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
+import org.telegram.ui.ActionBar.Theme;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
@@ -38,190 +28,158 @@ public class PriveSitesBar extends LinearLayout {
     public interface VisibilityListener { void onVisibilityWanted(boolean visible); }
     public interface FilterListener { void onFilter(int filter); }
 
-    public static final int FILTER_ALL = 0, FILTER_CHANNELS = 1, FILTER_BOTS = 2;
-    private static final LruCache<String, Bitmap> ICONS = new LruCache<>(40);
-    private static String cachedStories = null;
+    public static final int FILTER_ALL = PriveChatListHooks.SCOPE_ALL;
+    static final int GOLD = 0xFFF0C060, DARK = 0xFF1A140C;
 
-    private final HorizontalScrollView storiesScroll;
-    private final LinearLayout storiesRow;
-    private final LinearLayout pills;
-    private final TextView[] pillViews = new TextView[4];
+    private final HorizontalScrollView scroll;
+    private final LinearLayout row;
+    private final Chip all, unread, plane, globe;
     private VisibilityListener listener;
     private FilterListener filterListener;
-    private int filter = FILTER_ALL;
-    private String lastJson = null;
+    private final Runnable scopeChanged = this::onScopeChanged;
+    private final Runnable visibilityChanged = this::refresh;
 
     public PriveSitesBar(Context context) {
         super(context);
         setOrientation(VERTICAL);
-        storiesScroll = new HorizontalScrollView(context);
-        storiesScroll.setHorizontalScrollBarEnabled(false);
-        storiesScroll.setOverScrollMode(OVER_SCROLL_NEVER);
-        storiesRow = new LinearLayout(context);
-        storiesRow.setOrientation(HORIZONTAL);
-        storiesRow.setPadding(dp(6), dp(6), dp(6), dp(2));
-        storiesScroll.addView(storiesRow);
+        scroll = new HorizontalScrollView(context);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setOverScrollMode(OVER_SCROLL_NEVER);
+        scroll.setClipToPadding(false);
+        row = new LinearLayout(context);
+        row.setOrientation(HORIZONTAL);
+        row.setPadding(dp(16), dp(6), dp(16), dp(6));
+        scroll.addView(row);
+        addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, dp(48)));
+        all = add(new Chip(context, "All", 0, PriveChatListHooks.SCOPE_ALL));
+        unread = add(new Chip(context, "Unread", 0, PriveChatListHooks.SCOPE_UNREAD));
+        plane = add(new Chip(context, null, 1, PriveChatListHooks.SCOPE_TELEGRAM));
+        globe = add(new Chip(context, null, 2, PriveChatListHooks.SCOPE_WEBSITE));
+        all.setContentDescription("All chats");
+        unread.setContentDescription("Unread chats");
+        plane.setContentDescription("Telegram chats");
+        globe.setContentDescription("Website chats");
+        updateSources();
+    }
 
-        pills = new LinearLayout(context);
-        pills.setOrientation(HORIZONTAL);
-        pills.setPadding(dp(3), dp(3), dp(3), dp(3));
-        String[] labels = {"All", "Channels", "Websites", "Bots"};
-        for (int i = 0; i < 4; i++) {
-            TextView t = new TextView(context);
-            t.setText(labels[i]);
-            t.setGravity(Gravity.CENTER);
-            t.setSingleLine(true);
-            t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
-            t.setTypeface(AndroidUtilities.bold());
-            final int idx = i;
-            t.setOnClickListener(v -> onPill(idx));
-            pills.addView(t, new LayoutParams(0, dp(32), 1f));
-            pillViews[i] = t;
-        }
-        LayoutParams plp = new LayoutParams(LayoutParams.MATCH_PARENT, dp(38));
-        plp.setMargins(dp(10), dp(4), dp(10), dp(6));
-        addView(pills, plp);
-        addView(storiesScroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        storiesScroll.setVisibility(GONE);
-        styleAll();
+    private Chip add(Chip c) {
+        LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, dp(36));
+        lp.rightMargin = dp(8);
+        row.addView(c, lp);
+        c.setOnClickListener(v -> PriveChatListHooks.setScope(c.scope));
+        return c;
+    }
+
+    private void updateSources() {
+        boolean shown = PriveTelegramVisibility.isShown();
+        plane.setVisibility(shown ? VISIBLE : GONE);
+        globe.setVisibility(shown ? VISIBLE : GONE);
+        int s = PriveChatListHooks.scope();
+        if (!shown && (s == PriveChatListHooks.SCOPE_TELEGRAM || s == PriveChatListHooks.SCOPE_WEBSITE)) PriveChatListHooks.setScope(PriveChatListHooks.SCOPE_ALL);
+        for (int i = 0; i < row.getChildCount(); i++) row.getChildAt(i).invalidate();
+    }
+
+    private void onScopeChanged() {
+        updateSources();
+        if (filterListener != null) filterListener.onFilter(PriveChatListHooks.scope());
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        PriveChatListHooks.addScopeListener(scopeChanged);
+        PriveTelegramVisibility.addListener(visibilityChanged);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        PriveChatListHooks.removeScopeListener(scopeChanged);
+        PriveTelegramVisibility.removeListener(visibilityChanged);
+        super.onDetachedFromWindow();
     }
 
     public void setVisibilityListener(VisibilityListener l) { listener = l; if (l != null) l.onVisibilityWanted(true); }
     public void setFilterListener(FilterListener l) { filterListener = l; }
-    public int getFilter() { return filter; }
-
-    private void onPill(int idx) {
-        if (idx == 2) { PriveWebsiteConnectActivity.open(getContext(), "websites"); return; } // Website Connect chats live in Websites
-        int f = idx == 0 ? FILTER_ALL : idx == 1 ? FILTER_CHANNELS : FILTER_BOTS;
-        if (f == filter) return;
-        filter = f;
-        styleAll();
-        if (filterListener != null) filterListener.onFilter(f);
-    }
-
-    private void styleAll() {
-        boolean light = PriveConfig.isLight();
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(19));
-        bg.setColor(light ? 0x14000000 : 0x1FFFFFFF);
-        pills.setBackground(bg);
-        int sel = filter == FILTER_ALL ? 0 : filter == FILTER_CHANNELS ? 1 : 3;
-        for (int i = 0; i < 4; i++) {
-            TextView t = pillViews[i];
-            if (i == sel) {
-                GradientDrawable in = new GradientDrawable();
-                in.setCornerRadius(dp(16));
-                in.setColor(light ? 0xFFFFFFFF : 0x29FFFFFF);
-                t.setBackground(in);
-                t.setTextColor(light ? 0xFF0A0B12 : 0xFFF3EDE2);
-            } else {
-                t.setBackground(null);
-                t.setTextColor(light ? 0xCC0A0B12 : 0xB3F3EDE2);
-            }
-        }
-    }
-
-    /** Rebuild from the cached list now, then refresh from the server in the background. */
-    public void refresh() {
-        styleAll();
-        render();
-        Utilities.globalQueue.postRunnable(() -> {
-            JSONObject r = PriveServer.api("GET", "/api/updates/stories", null);
-            if (r == null || r.has("error")) return;
-            JSONArray s = r.optJSONArray("sites");
-            if (s != null) cachedStories = s.toString();
-            JSONObject p = PriveServer.api("GET", "/api/prefs", null);
-            if (p != null && p.optJSONArray("userSites") != null) PriveConfig.setSites(p.optJSONArray("userSites").toString());
-            AndroidUtilities.runOnUIThread(this::render);
-        });
-    }
-
+    public int getFilter() { return PriveChatListHooks.scope(); }
     public boolean wanted() { return true; }
 
-    private void render() {
+    /** Restyle for the current theme and the Telegram-visibility setting. */
+    public void refresh() {
+        updateSources();
         if (listener != null) listener.onVisibilityWanted(true);
-        String json = cachedStories == null ? "[]" : cachedStories;
-        if ((json + PriveConfig.theme()).equals(lastJson)) return;
-        lastJson = json + PriveConfig.theme();
-        storiesRow.removeAllViews();
-        JSONArray sites;
-        try { sites = new JSONArray(json); } catch (Exception e) { sites = new JSONArray(); }
-        for (int i = 0; i < sites.length(); i++) {
-            JSONObject s = sites.optJSONObject(i);
-            if (s == null) continue;
-            String icon = s.optString("icon", "");
-            storiesRow.addView(circle(s.optString("id"), s.optString("name", s.optString("host")), TextUtils.isEmpty(icon) || "null".equals(icon) ? null : icon, s.optInt("unread") > 0));
+    }
+
+    /** One capsule; colours are read from the current theme on every draw, so day/night switches need no listener. */
+    @SuppressLint("ViewConstructor")
+    static final class Chip extends android.view.View {
+        final int scope;
+        private final String text;
+        private final int glyph; // 0 text, 1 plane, 2 globe
+        private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG), gp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+        private final Path path = new Path();
+
+        Chip(Context c, String text, int glyph, int scope) {
+            super(c);
+            this.text = text; this.glyph = glyph; this.scope = scope;
+            tp.setTypeface(AndroidUtilities.bold());
+            tp.setTextSize(dp(17));
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeWidth(dp(1));
+            setClickable(true);
         }
-        storiesScroll.setVisibility(sites.length() > 0 ? VISIBLE : GONE);
-    }
 
-    /** Telegram's stories row metrics: 56dp ring, 2dp gap, name 12sp below. Gold ring = unseen updates. */
-    private View circle(String feedId, String name, String iconUrl, boolean unseen) {
-        Context c = getContext();
-        LinearLayout col = new LinearLayout(c);
-        col.setOrientation(VERTICAL);
-        col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding(dp(4), 0, dp(4), 0);
-        FrameLayout ring = new FrameLayout(c);
-        GradientDrawable rg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                unseen ? new int[]{0xFFE6CF9B, 0xFFC9A86A, 0xFFA8894E} : new int[]{0x47C9A86A, 0x47C9A86A});
-        rg.setShape(GradientDrawable.OVAL);
-        ring.setBackground(rg);
-        ring.setPadding(dp(2.5f), dp(2.5f), dp(2.5f), dp(2.5f));
-        FrameLayout gap = new FrameLayout(c);
-        GradientDrawable gg = new GradientDrawable(); gg.setShape(GradientDrawable.OVAL); gg.setColor(PriveConfig.bg());
-        gap.setBackground(gg);
-        gap.setPadding(dp(2), dp(2), dp(2), dp(2));
-        ImageView iv = new ImageView(c);
-        GradientDrawable ib = new GradientDrawable(); ib.setShape(GradientDrawable.OVAL); ib.setColor(PriveConfig.isLight() ? 0xFFEFEBE3 : 0xFF141628);
-        iv.setBackground(ib);
-        iv.setClipToOutline(true);
-        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        gap.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-        TextView letter = new TextView(c);
-        letter.setText(name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase());
-        letter.setTextColor(0xFFC9A86A);
-        letter.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
-        letter.setTypeface(AndroidUtilities.bold());
-        letter.setGravity(Gravity.CENTER);
-        gap.addView(letter, new FrameLayout.LayoutParams(-1, -1));
-        ring.addView(gap, new FrameLayout.LayoutParams(-1, -1));
-        col.addView(ring, new LayoutParams(dp(56), dp(56)));
-        if (iconUrl != null) loadIcon(iv, iconUrl, letter);
-        TextView tv = new TextView(c);
-        tv.setText(name);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
-        tv.setSingleLine(true);
-        tv.setEllipsize(TextUtils.TruncateAt.END);
-        tv.setMaxWidth(dp(64));
-        tv.setTextColor(unseen ? PriveConfig.fg() : (PriveConfig.isLight() ? 0x990A0B12 : 0x99F3EDE2));
-        LayoutParams tlp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = dp(3);
-        col.addView(tv, tlp);
-        col.setContentDescription(name + (unseen ? ", new updates" : ""));
-        col.setOnClickListener(v -> PriveWebsiteConnectActivity.openStories(getContext(), feedId));
-        col.setLayoutParams(new LayoutParams(dp(72), LayoutParams.WRAP_CONTENT));
-        return col;
-    }
+        @Override protected void onMeasure(int w, int h) {
+            int width = glyph != 0 ? dp(52) : (int) Math.ceil(tp.measureText(text)) + dp(32);
+            setMeasuredDimension(width, MeasureSpec.getSize(h));
+        }
 
-    private static void loadIcon(ImageView iv, String url, View letter) {
-        Bitmap cached = ICONS.get(url);
-        if (cached != null) { iv.setImageBitmap(cached); letter.setVisibility(GONE); return; }
-        if (!url.startsWith("https://")) return;
-        Utilities.globalQueue.postRunnable(() -> {
-            HttpURLConnection c = null;
-            try {
-                c = (HttpURLConnection) new URL(url).openConnection();
-                c.setConnectTimeout(8000);
-                c.setReadTimeout(8000);
-                try (InputStream is = c.getInputStream()) {
-                    Bitmap b = BitmapFactory.decodeStream(is);
-                    if (b == null) return;
-                    ICONS.put(url, b);
-                    AndroidUtilities.runOnUIThread(() -> { iv.setImageBitmap(b); letter.setVisibility(GONE); });
-                }
-            } catch (Exception ignore) {
-            } finally { if (c != null) c.disconnect(); }
-        });
+        @Override protected void onDraw(Canvas canvas) {
+            boolean dark = Theme.isCurrentThemeDark();
+            boolean sel = PriveChatListHooks.scope() == scope;
+            int fg;
+            float h = getHeight(), w = getWidth(), half = dp(0.5f);
+            r.set(half, half, w - half, h - half);
+            if (sel) {
+                fill.setColor(GOLD); fg = DARK;
+                canvas.drawRoundRect(r, h / 2, h / 2, fill);
+            } else {
+                fill.setColor(dark ? 0x24FFFFFF : 0xFFFFFFFF);
+                stroke.setColor(dark ? 0x1AFFFFFF : 0x2E1A140C);
+                fg = dark ? 0xFFFFFFFF : DARK;
+                canvas.drawRoundRect(r, h / 2, h / 2, fill);
+                canvas.drawRoundRect(r, h / 2, h / 2, stroke);
+            }
+            if (glyph == 0) {
+                tp.setColor(fg);
+                float tw = tp.measureText(text);
+                Paint.FontMetrics fm = tp.getFontMetrics();
+                canvas.drawText(text, (w - tw) / 2, h / 2 - (fm.ascent + fm.descent) / 2, tp);
+                return;
+            }
+            float size = dp(20), s = size / 24f, ox = (w - size) / 2, oy = (h - size) / 2;
+            canvas.save();
+            canvas.translate(ox, oy);
+            canvas.scale(s, s);
+            gp.setColor(fg);
+            if (glyph == 1) { // paper plane (the iOS vector)
+                gp.setStyle(Paint.Style.FILL);
+                path.reset();
+                path.moveTo(2.35f, 10.35f); path.lineTo(21.15f, 3.2f); path.lineTo(11.35f, 13.05f); path.close();
+                path.moveTo(10.55f, 13.85f); path.lineTo(21.15f, 3.2f); path.lineTo(13.85f, 21.05f); path.lineTo(11.55f, 16.85f); path.close();
+                canvas.drawPath(path, gp);
+            } else { // globe
+                gp.setStyle(Paint.Style.STROKE);
+                gp.setStrokeWidth(1.85f);
+                gp.setStrokeCap(Paint.Cap.ROUND);
+                canvas.drawOval(new RectF(3.85f, 3.85f, 20.15f, 20.15f), gp);
+                canvas.drawOval(new RectF(8.65f, 3.85f, 15.35f, 20.15f), gp);
+                canvas.drawLine(3.85f, 12f, 20.15f, 12f, gp);
+                path.reset();
+                path.moveTo(4.85f, 7.55f); path.cubicTo(7.05f, 6.5f, 9.4f, 5.95f, 12f, 5.95f); path.cubicTo(14.6f, 5.95f, 16.95f, 6.5f, 19.15f, 7.55f);
+                path.moveTo(4.85f, 16.45f); path.cubicTo(7.05f, 17.5f, 9.4f, 18.05f, 12f, 18.05f); path.cubicTo(14.6f, 18.05f, 16.95f, 17.5f, 19.15f, 16.45f);
+                canvas.drawPath(path, gp);
+            }
+            canvas.restore();
+        }
     }
 }

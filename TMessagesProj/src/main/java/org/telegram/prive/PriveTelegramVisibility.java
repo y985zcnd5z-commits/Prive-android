@@ -24,7 +24,15 @@ public final class PriveTelegramVisibility {
     }
 
     public static boolean isShown() {
-        try { return prefs().getBoolean(KEY, false); } catch (Throwable t) { return false; }
+        try {
+            SharedPreferences p = prefs();
+            if (!p.getBoolean("tgVisReset1", false)) {
+                // one-time reset (iOS-match round): older Android builds could leave Telegram chats on; start hidden like the iPhone
+                p.edit().putBoolean(KEY, false).putBoolean("tgVisReset1", true).apply();
+                return false;
+            }
+            return p.getBoolean(KEY, false);
+        } catch (Throwable t) { return false; }
     }
 
     public static void setShown(boolean shown) {

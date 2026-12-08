@@ -51,7 +51,7 @@ public final class PriveFirstRun {
     }
 
     private static void maybeBattery(Activity a) {
-        if (PriveConfig.batteryPrompted() || ignoringBatteryOptimizations(a) || a.isFinishing()) return;
+        if (PriveConfig.fcmConfigured() || PriveConfig.batteryPrompted() || ignoringBatteryOptimizations(a) || a.isFinishing()) return; // FCM push: no keep-alive prompt
         PriveConfig.setBatteryPrompted();
         new AlertDialog.Builder(a)
                 .setTitle("Get messages instantly")

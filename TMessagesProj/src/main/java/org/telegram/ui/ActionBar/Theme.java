@@ -9608,6 +9608,8 @@ public class Theme {
     }
 
     public static Drawable getCachedWallpaperNonBlocking() {
+        final Drawable prive = org.telegram.prive.PriveTheme.chatWallpaper(isCurrentThemeDark()); // PRIVE: gold chat background
+        if (prive != null) return prive;
         if (themedWallpaper != null) {
             return themedWallpaper;
         } else {

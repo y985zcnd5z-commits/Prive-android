@@ -230,6 +230,10 @@ public class MessageDrawable extends Drawable {
             gradientColor2 = getCurrentColor(Theme.key_chat_outBubbleGradient2);
             gradientColor3 = getCurrentColor(Theme.key_chat_outBubbleGradient3);
             animatedGradient = getCurrentColor(Theme.key_chat_outBubbleGradientAnimated) != 0;
+            if (org.telegram.prive.PriveTheme.enabled) { // PRIVE: solid gold outgoing bubble (gold chat style), no accent gradient
+                gradientColor1 = gradientColor2 = gradientColor3 = 0;
+                animatedGradient = false;
+            }
         } else {
             color = getColor(isSelected ? Theme.key_chat_inBubbleSelected : Theme.key_chat_inBubble);
             gradientColor1 = 0;

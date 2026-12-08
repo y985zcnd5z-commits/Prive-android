@@ -4670,7 +4670,7 @@ public class NotificationsController extends BaseController implements Notificat
                     .setGroupSummary(true)
                     .setShowWhen(true)
                     .setWhen(((long) lastMessageObject.messageOwner.date) * 1000)
-                    .setColor(0xff11acfa);
+                    .setColor(0xffF0C060) /* PRIVE gold */;
 
             long[] vibrationPattern = null;
             Uri sound = null;
@@ -5669,7 +5669,7 @@ public class NotificationsController extends BaseController implements Notificat
                     .setContentText(text.toString())
                     .setAutoCancel(true)
                     .setNumber(dialogKey.story ? storyPushMessages.size() : messageObjects.size())
-                    .setColor(0xff11acfa)
+                    .setColor(0xffF0C060) /* PRIVE gold */
                     .setGroupSummary(false)
                     .setWhen(date)
                     .setShowWhen(true)

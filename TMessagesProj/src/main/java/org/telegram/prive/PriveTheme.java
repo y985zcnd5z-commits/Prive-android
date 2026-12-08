@@ -41,7 +41,80 @@ public final class PriveTheme {
         int[] onGoldKeys = {Theme.key_featuredStickers_buttonText, Theme.key_chats_actionIcon, Theme.key_checkboxCheck,
                 Theme.key_dialogRoundCheckBoxCheck, Theme.key_chats_unreadCounterText};
         for (int k : onGoldKeys) m.put(k, onGold);
+        // iPhone Prive+ palette (PrivePalette.swift): noir night / warm day backgrounds, text, secondary text, borders
+        final int bg = dark ? 0xFF0A0B12 : 0xFFF7F5F0;
+        final int bg2 = dark ? 0xFF10121C : 0xFFFFFFFF;
+        final int section = dark ? 0xFF05060A : 0xFFEEEBE4;
+        final int text = dark ? 0xFFF3EDE2 : 0xFF0A0B12;
+        final int secondary = dark ? 0x8CF3EDE2 : 0x8C0A0B12;
+        final int border = dark ? 0x38F0C060 : 0xFFE6E1D6;
+        int[] bgs = {Theme.key_windowBackgroundWhite, Theme.key_actionBarDefault, Theme.key_chats_pinnedOverlay};
+        for (int k : bgs) m.put(k, bg);
+        m.put(Theme.key_windowBackgroundGray, section);
+        int[] cards = {Theme.key_dialogBackground, Theme.key_actionBarDefaultSubmenuBackground};
+        for (int k : cards) m.put(k, bg2);
+        int[] textKeys = {Theme.key_windowBackgroundWhiteBlackText, Theme.key_chats_name, Theme.key_actionBarDefaultTitle, Theme.key_actionBarDefaultIcon, Theme.key_telegram_color_dialogsLogo};
+        for (int k : textKeys) m.put(k, text);
+        int[] secKeys = {Theme.key_windowBackgroundWhiteGrayText, Theme.key_windowBackgroundWhiteGrayText2, Theme.key_chats_message, Theme.key_chats_date,
+                Theme.key_chats_message_threeLines};
+        for (int k : secKeys) m.put(k, secondary);
+        m.put(Theme.key_divider, border);
+        // Chat screen: MemberPrive Android 3.0.1 "gold chat" style (ANDROID-GOLD-CHAT-STYLE.md, Theme.kt/Screens.kt 9f7bb6a)
+        final int cSurface = dark ? 0xFF17130D : 0xFFFFFFFF;
+        final int cSurface2 = dark ? 0xFF221C13 : 0xFFEFE9DD;
+        final int cText = dark ? 0xFFF2EADB : 0xFF1A1712;
+        final int cMuted = dark ? 0xFF9C927F : 0xFF7A7264;
+        final int cGold = dark ? 0xFFD4B06A : 0xFF9C7A35;
+        final int cOnGold = dark ? 0xFF1A1206 : 0xFFFFFFFF;
+        final int mine = dark ? 0xFFD4B06A : 0xFFE6CF9B;
+        final int onMine = 0xFF1A1206;
+        final int theirs = dark ? 0xFF221C13 : 0xFFFFFFFF;
+        final int cDivider = dark ? 0x1FF0C060 : 0x1F1A1712;
+        m.put(Theme.key_chat_wallpaper, dark ? 0xFF0C0A06 : 0xFFF7F4EE);
+        m.put(Theme.key_chat_outBubble, mine);
+        m.put(Theme.key_chat_outBubbleGradient1, 0); // solid gold, no accent gradient
+        m.put(Theme.key_chat_outBubbleGradient2, 0);
+        m.put(Theme.key_chat_outBubbleGradient3, 0);
+        m.put(Theme.key_chat_outBubbleSelected, dark ? 0xFFC29E58 : 0xFFDCC189);
+        m.put(Theme.key_chat_inBubble, theirs);
+        m.put(Theme.key_chat_inBubbleSelected, dark ? 0xFF2C2519 : 0xFFF3EEE4);
+        m.put(Theme.key_chat_outBubbleShadow, dark ? 0x00000000 : cDivider);
+        m.put(Theme.key_chat_inBubbleShadow, dark ? 0x00000000 : cDivider);
+        m.put(Theme.key_chat_messageTextOut, onMine);
+        m.put(Theme.key_chat_messageTextIn, cText);
+        m.put(Theme.key_chat_outTimeText, (onMine & 0x00FFFFFF) | 0x99000000);
+        m.put(Theme.key_chat_outTimeSelectedText, (onMine & 0x00FFFFFF) | 0x99000000);
+        m.put(Theme.key_chat_inTimeText, (cText & 0x00FFFFFF) | 0x99000000);
+        m.put(Theme.key_chat_inTimeSelectedText, (cText & 0x00FFFFFF) | 0x99000000);
+        m.put(Theme.key_chat_outSentCheck, (onMine & 0x00FFFFFF) | 0x99000000);
+        m.put(Theme.key_chat_outSentCheckRead, onMine);
+        m.put(Theme.key_chat_messageLinkOut, onMine);
+        m.put(Theme.key_chat_outReplyLine, onMine);
+        m.put(Theme.key_chat_outReplyNameText, onMine);
+        m.put(Theme.key_chat_outReplyMessageText, onMine);
+        m.put(Theme.key_chat_inReplyLine, cGold);
+        m.put(Theme.key_chat_messagePanelBackground, cSurface);
+        m.put(Theme.key_chat_messagePanelText, cText);
+        m.put(Theme.key_chat_messagePanelHint, cMuted);
+        m.put(Theme.key_chat_messagePanelIcons, cGold);
+        m.put(Theme.key_chat_messagePanelSend, cGold);
+        m.put(Theme.key_chat_messagePanelCursor, cGold);
+        m.put(Theme.key_chat_messagePanelVoiceBackground, cGold);
+        m.put(Theme.key_chat_recordedVoiceBackground, cGold);
+        m.put(Theme.key_chat_serviceBackground, cSurface2);
+        m.put(Theme.key_chat_serviceText, cMuted);
+        m.put(Theme.key_chat_emojiPanelBackground, cSurface);
         return m;
+    }
+
+    private static android.graphics.drawable.ColorDrawable wallDay, wallNight;
+
+    /** Plain gold-chat background (#0C0A06 night / #F7F4EE day) for every chat, or null when the Prive theme is off. */
+    public static android.graphics.drawable.Drawable chatWallpaper(boolean dark) {
+        if (!enabled) return null;
+        if (dark) { if (wallNight == null) wallNight = new android.graphics.drawable.ColorDrawable(0xFF0C0A06); return wallNight; }
+        if (wallDay == null) wallDay = new android.graphics.drawable.ColorDrawable(0xFFF7F4EE);
+        return wallDay;
     }
 
     /** The Prive colour for {@code key} (as an unsigned 32-bit value), or -1 when not overridden. Thread-safe. */

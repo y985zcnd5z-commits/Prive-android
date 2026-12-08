@@ -102,7 +102,17 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
     protected void dispatchDraw(@NonNull Canvas canvas) {
         if (getMetadata().getTotalVisibility() == 0) return;
 
-        if (backgroundDrawable != null) {
+        if (priveOnlyChips()) { // PRIVE: the iPhone chips sit on a solid list-coloured strip, no capsule
+            if (priveBgPaint == null) priveBgPaint = new android.graphics.Paint();
+            priveBgPaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+            for (int a = 0, N = getEntriesCount(); a < N; a++) { // only behind the chip row itself, so the search bar and first row stay uncovered
+                final ListAnimator.Entry<AnimatedLinearLayout.Holder> entry = getEntry(a);
+                if (entry.getVisibility() <= 0) continue;
+                final float top = getPaddingTop() + entry.getRectF().top, bottom = getPaddingTop() + entry.getRectF().bottom;
+                priveBgPaint.setAlpha((int) (255 * Math.min(1f, entry.getVisibility())));
+                canvas.drawRect(0, top, getWidth(), bottom, priveBgPaint);
+            }
+        } else if (backgroundDrawable != null) {
             backgroundDrawable.draw(canvas);
         }
 
@@ -173,6 +183,17 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
     }
 
 
+
+    private android.graphics.Paint priveBgPaint;
+    private boolean priveOnlyChips() {
+        boolean chips = false;
+        for (int a = 0, N = getEntriesCount(); a < N; a++) {
+            final ListAnimator.Entry<AnimatedLinearLayout.Holder> entry = getEntry(a);
+            if (entry.getVisibility() <= 0) continue;
+            if (entry.item.view instanceof org.telegram.prive.PriveSitesBar) chips = true; else return false;
+        }
+        return chips;
+    }
 
     private boolean exceptCall;
     private boolean onlyCall;

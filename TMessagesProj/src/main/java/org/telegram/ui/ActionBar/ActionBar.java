@@ -1846,6 +1846,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         if (!allowOverlayTitle || parentFragment.parentLayout == null) {
             return;
         }
+        if (centerTitleAndGlass && titleId == R.string.ConnectingToProxyWithDots) { // PRIVE: iPhone header, no proxy wording
+            title = "Connecting";
+            titleId = R.string.Connecting;
+        }
         overlayTitleToSet[0] = title;
         overlayTitleToSet[1] = titleId;
         overlayTitleToSet[2] = action;

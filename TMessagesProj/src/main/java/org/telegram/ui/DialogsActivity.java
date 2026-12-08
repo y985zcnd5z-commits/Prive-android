@@ -622,6 +622,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private ActiveGiftAuctionsHintCell activeGiftAuctionsHintCell;
     private DialogsHintCell dialogsHintCell;
     private int priveFilter = 0; // Prive: All / Channels / Bots
+    private View priveEditPill; // Prive: header Edit pill (anchors the options menu)
     private org.telegram.prive.PriveSitesBar priveSitesBar; // Prive: client-mode website shortcuts above the chat list
     private UnconfirmedAuthHintCell authHintCell;
     private Long cacheSize, deviceSize;
@@ -3468,8 +3469,22 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 logoDrawable.setColorFilter(lastLogoDrawableColor = getThemedColor(Theme.key_telegram_color_dialogsLogo), PorterDuff.Mode.MULTIPLY);
                 SpannableStringBuilder ssb = new SpannableStringBuilder(getString(R.string.AppName));
                 ssb.setSpan(new ImageSpan(logoDrawable), 0, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                actionBar.setTitle(ssb, statusDrawable);
-                updateStatus(UserConfig.getInstance(currentAccount).getCurrentUser(), false);
+                // PRIVE: iPhone header: plain "Chats" title, no Telegram wordmark, no premium star / emoji status
+                actionBar.setTitle(getString(R.string.MainTabsChats));
+                if (initialDialogsType == DIALOGS_TYPE_DEFAULT && folderId == 0) {
+                    // PRIVE: iPhone header pills (Edit | title | compose); the Telegram ⋮ menu is reached from Edit
+                    priveEditPill = org.telegram.prive.PriveHeader.install(actionBar, () -> {
+                        getContactsController().loadGlobalPrivacySetting();
+                        showItemOptions();
+                    }, () -> {
+                        if (MessagesController.getInstance(currentAccount).isFrozen()) {
+                            AccountFrozenAlert.show(currentAccount);
+                            return;
+                        }
+                        openWriteContacts();
+                    });
+                    if (optionsItem != null) optionsItem.setVisibility(View.INVISIBLE);
+                }
             }
             if (folderId == 0) {
                 actionBar.setSupportsHolidayImage(true);
@@ -4815,6 +4830,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 });
                 priveSitesBar.setFilterListener(f -> {
                     priveFilter = f;
+                    org.telegram.prive.PriveHeader.updateTitle(actionBar, f);
                     if (viewPages != null) for (ViewPage vp : viewPages) if (vp != null && vp.dialogsAdapter != null) vp.dialogsAdapter.notifyDataSetChanged();
                 });
                 priveSitesBar.refresh();
@@ -7138,7 +7154,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                                     }));
                                 }
                             });
-                        } else if (hasNotContactsPermission && askAboutContacts && getUserConfig().syncContacts && activity.shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS)) {
+                        } else if (hasNotContactsPermission && org.telegram.prive.PriveTelegramVisibility.isShown() /* PRIVE: no contacts prompt while Telegram is hidden */ && askAboutContacts && getUserConfig().syncContacts && activity.shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS)) {
                             AlertDialog.Builder builder = AlertsCreator.createContactsPermissionDialog(activity, param -> {
                                 askAboutContacts = param != 0;
                                 MessagesController.getGlobalNotificationsSettings().edit().putBoolean("askAboutContacts", askAboutContacts).apply();
@@ -7814,6 +7830,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     private void setSearchAnimationProgress(float progress, boolean full) {
         searchAnimationProgress = progress;
+        org.telegram.prive.PriveHeader.setPillsAlpha(actionBar, 1f - progress); // PRIVE: header pills fade out while searching
         updateSearchActionBarItemsColors();
         if (fragmentView != null) {
             fragmentView.invalidate();
@@ -8926,7 +8943,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void updateFloatingButtonVisibility(boolean animated) {
-        final boolean isVisible = !(onlySelect && initialDialogsType != 10 || folderId != 0 || communityId != 0 || inPreviewMode || (searching && !onlySelect) || floatingButtonHidden);
+        final boolean isVisible = !(initialDialogsType == DIALOGS_TYPE_DEFAULT && !onlySelect /* PRIVE: no FABs, compose is in the header */ || onlySelect && initialDialogsType != 10 || folderId != 0 || communityId != 0 || inPreviewMode || (searching && !onlySelect) || floatingButtonHidden);
 
         if (floatingButton3 != null) {
             floatingButton3.setButtonVisible(isVisible, animated);
@@ -10591,7 +10608,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             permissons.add(Manifest.permission.POST_NOTIFICATIONS);
         }
-        if (getUserConfig().syncContacts && askAboutContacts && activity.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+        if (org.telegram.prive.PriveTelegramVisibility.isShown() /* PRIVE */ && getUserConfig().syncContacts && askAboutContacts && activity.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             if (alert) {
                 AlertDialog.Builder builder = AlertsCreator.createContactsPermissionDialog(activity, param -> {
                     askAboutContacts = param != 0;
@@ -10605,7 +10622,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             permissons.add(Manifest.permission.WRITE_CONTACTS);
             permissons.add(Manifest.permission.GET_ACCOUNTS);
         }
-        if (Build.VERSION.SDK_INT >= 33) {
+        if (Build.VERSION.SDK_INT >= 33 && org.telegram.prive.PriveTelegramVisibility.isShown() /* PRIVE: media asked when attaching */) {
             if (activity.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
                 permissons.add(Manifest.permission.READ_MEDIA_IMAGES);
             }
@@ -11249,12 +11266,18 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (folderId == 0 && isAllChatsUnreadOnlyList()) {
                 return messagesController.dialogsUnreadOnly;
             }
-            if (folderId == 0 && priveFilter != org.telegram.prive.PriveSitesBar.FILTER_ALL) {
+            final int priveScope = org.telegram.prive.PriveChatListHooks.scope();
+            if (folderId == 0 && priveScope != org.telegram.prive.PriveChatListHooks.SCOPE_ALL && priveScope != org.telegram.prive.PriveChatListHooks.SCOPE_TELEGRAM) {
                 ArrayList<TLRPC.Dialog> all = messagesController.getDialogs(folderId), out = new ArrayList<>();
                 for (int i = 0; i < all.size(); i++) {
                     TLRPC.Dialog d = all.get(i);
-                    if (priveFilter == org.telegram.prive.PriveSitesBar.FILTER_CHANNELS ? (d.id < 0 && ChatObject.isChannelAndNotMegaGroup(-d.id, currentAccount))
-                            : (d.id > 0 && UserObject.isBot(messagesController.getUser(d.id)))) out.add(d);
+                    if (d instanceof TLRPC.TL_dialogFolder) continue;
+                    boolean keep;
+                    if (priveScope == org.telegram.prive.PriveChatListHooks.SCOPE_CHANNELS) keep = d.id < 0 && ChatObject.isChannelAndNotMegaGroup(-d.id, currentAccount);
+                    else if (priveScope == org.telegram.prive.PriveChatListHooks.SCOPE_BOTS) keep = d.id > 0 && UserObject.isBot(messagesController.getUser(d.id));
+                    else if (priveScope == org.telegram.prive.PriveChatListHooks.SCOPE_UNREAD) keep = d.unread_count > 0 || d.unread_mark;
+                    else keep = false; // websites only
+                    if (keep) out.add(d);
                 }
                 return out;
             }
@@ -13619,7 +13642,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void showItemOptions() {
-        ItemOptions io = ItemOptions.makeOptions(this, optionsItem);
+        ItemOptions io = ItemOptions.makeOptions(this, priveEditPill != null ? priveEditPill : optionsItem);
         io.setColors(getThemedColor(Theme.key_actionBarDefaultTitle), getThemedColor(Theme.key_actionBarDefaultTitle));
         io.setDimAlpha(0x08);
 
@@ -14069,7 +14092,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     private void checkUi_searchFieldHint() {
         final boolean topics = getRightSlidingProgress() > 0.5f;
-        final String hint = getString(topics ? R.string.SearchTopics : R.string.SearchChats);
+        final String hint = getString(topics ? R.string.SearchTopics : R.string.Search); // PRIVE: iPhone "Search"
 
         fragmentSearchField.editText.setContentDescription(hint);
         fragmentSearchField.editText.setHint(hint);

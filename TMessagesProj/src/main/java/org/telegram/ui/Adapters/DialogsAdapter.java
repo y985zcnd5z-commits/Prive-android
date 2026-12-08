@@ -1874,7 +1874,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
 
         // PRIVE: website chats merged into the main All list (pinned on top, then by time); Telegram rows only when shown
         final boolean priveMerge = org.telegram.prive.PriveChatListHooks.mergeWebsiteChats(dialogsType, folderId, communityId, filter);
-        final java.util.List<org.telegram.prive.PriveWebsiteChats.Chat> priveRows = priveMerge ? org.telegram.prive.PriveWebsiteChats.visible() : null;
+        final java.util.List<org.telegram.prive.PriveWebsiteChats.Chat> priveRows = priveMerge ? org.telegram.prive.PriveChatListHooks.websiteRows() : null;
         int priveIdx = 0;
         if (priveRows != null) {
             while (priveIdx < priveRows.size() && priveRows.get(priveIdx).isPinned()) {

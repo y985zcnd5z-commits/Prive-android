@@ -44,6 +44,8 @@ public final class PriveServer {
 
     public static String baseUrl() {
         String u = BuildVars.PRIVE_SERVER_URL;
+        String demo = PriveDemo.serverOverride(); // PRIVE: debug-only demo server
+        if (demo != null && !demo.isEmpty()) u = demo;
         while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
         return u;
     }

@@ -4788,6 +4788,13 @@ public class LocaleController {
     }
 
     private String getStringV2(String key, @StringRes int stringRes, String fallback) {
+        final String v = getStringV2Raw(key, stringRes, fallback);
+        // PRIVE: no Telegram branding in the UI (the GPL "unofficial Telegram client" notice keeps its wording)
+        if (v == null || !v.contains("Telegram") || stringRes == R.string.PriveUnofficialClient || "PriveUnofficialClient".equals(key)) return v;
+        return v.replace("Telegram", "Prive+");
+    }
+
+    private String getStringV2Raw(String key, @StringRes int stringRes, String fallback) {
         final Context context = ApplicationLoader.applicationContext;
         String value;
 

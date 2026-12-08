@@ -28,9 +28,35 @@ public final class PriveChatListHooks {
         return folderId == 0 && (dialogsType == 0 || dialogsType == 7 || dialogsType == 8);
     }
 
-    /** Telegram rows are hidden on the main list until Settings > Show Telegram chats is on. */
+    // iPhone chip bar / dock scope (PriveFilterBar.swift, PriveDockTabs.swift)
+    public static final int SCOPE_ALL = 0, SCOPE_CHANNELS = 1, SCOPE_BOTS = 2, SCOPE_UNREAD = 3, SCOPE_TELEGRAM = 4, SCOPE_WEBSITE = 5;
+    private static volatile int scope = SCOPE_ALL;
+    private static final java.util.concurrent.CopyOnWriteArrayList<Runnable> scopeListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+    public static int scope() { return scope; }
+    public static void setScope(int s) {
+        if (s == scope) return;
+        scope = s;
+        AndroidUtilities.runOnUIThread(() -> { for (Runnable r : scopeListeners) r.run(); });
+    }
+    public static void addScopeListener(Runnable r) { if (!scopeListeners.contains(r)) scopeListeners.add(r); }
+    public static void removeScopeListener(Runnable r) { scopeListeners.remove(r); }
+
+    /** Telegram rows are hidden on the main list until Settings > Show Telegram chats is on (the dock's Channels still lists channels). */
     public static boolean telegramHidden(int dialogsType, int folderId) {
-        return mainList(dialogsType, folderId) && !PriveTelegramVisibility.isShown();
+        if (!mainList(dialogsType, folderId)) return false;
+        if (scope == SCOPE_WEBSITE) return true;
+        return !PriveTelegramVisibility.isShown() && scope != SCOPE_CHANNELS;
+    }
+
+    /** Website rows for the current scope (none for Telegram-only scopes). */
+    public static java.util.List<PriveWebsiteChats.Chat> websiteRows() {
+        int s = scope;
+        if (s == SCOPE_CHANNELS || s == SCOPE_BOTS || s == SCOPE_TELEGRAM) return new java.util.ArrayList<>();
+        java.util.List<PriveWebsiteChats.Chat> all = PriveWebsiteChats.visible();
+        if (s != SCOPE_UNREAD) return all;
+        java.util.ArrayList<PriveWebsiteChats.Chat> out = new java.util.ArrayList<>();
+        for (PriveWebsiteChats.Chat c : all) if (c.badgeUnread() > 0) out.add(c);
+        return out;
     }
 
     /** Website chats go into "All" only (not other folders, not the archive), like Prive+ for iPhone. */
@@ -81,6 +107,20 @@ public final class PriveChatListHooks {
         btn.setBackground(bg);
         btn.setOnClickListener(v -> PriveWebsiteConnectActivity.open(ctx, "websites"));
         box.addView(btn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 48, Gravity.CENTER_HORIZONTAL, 0, 22, 0, 0));
+        // the wording follows the chip / dock scope (Unread, Channels, Websites)
+        final Runnable update = () -> {
+            int sc = scope;
+            boolean filtered = sc == SCOPE_UNREAD || sc == SCOPE_CHANNELS;
+            title.setText(sc == SCOPE_UNREAD ? "No unread chats" : sc == SCOPE_CHANNELS ? "No channels" : "No website chats yet");
+            sub.setText(sc == SCOPE_UNREAD ? "You're all caught up." : sc == SCOPE_CHANNELS ? "Channels you join show up here."
+                    : PriveTelegramVisibility.isShown() ? "Add a website to chat with it here." : "Add a website to chat with it here. Your Telegram chats are hidden; you can show them in Settings.");
+            btn.setVisibility(filtered ? View.GONE : View.VISIBLE);
+        };
+        update.run();
+        box.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { update.run(); addScopeListener(update); }
+            @Override public void onViewDetachedFromWindow(View v) { removeScopeListener(update); }
+        });
         return box;
     }
 }

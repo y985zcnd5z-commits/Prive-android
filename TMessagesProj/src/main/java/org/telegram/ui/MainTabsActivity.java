@@ -330,6 +330,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         blur3_updateColors();
         checkContactsTabBadge();
         checkUnreadCount(true);
+        priveUpdateDockBadge();
+        final int pending = org.telegram.prive.PriveSiteBrowserActivity.pendingMainTab;
+        if (pending >= 0) { // a dock item picked on the Website / Account page
+            org.telegram.prive.PriveSiteBrowserActivity.pendingMainTab = -1;
+            AndroidUtilities.runOnUIThread(() -> onPriveDock(pending));
+        }
         checkOptionalTabs();
         checkReplacedFragments(false);
 
@@ -450,6 +456,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         tabsViewWrapper.setOnClickListener(v -> {});
         tabsViewWrapper.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         tabsViewWrapper.setClipToPadding(false);
+        // PRIVE: the iPhone dock (Chats · Website · Account · Channels · Settings) replaces Telegram's tab bar
+        priveDock = new org.telegram.prive.PriveDock(context, this::onPriveDock);
+        tabsViewWrapper.addView(priveDock, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 10, 0, 10, 0));
         contentView.addView(tabsViewWrapper, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM));
 
         updateLayoutWrapper = new UpdateLayoutWrapper(context);
@@ -477,6 +486,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         } else {
             tabs[INDEX_CHATS].setCounter(null, false, animated);
         }
+        priveUpdateDockBadge();
     }
 
     public boolean openContactsSelector(View anchor) {
@@ -922,6 +932,13 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             GlassTabView tab = tabs[a];
             tab.setSelected(indexToPosition(a) == position, animated);
         }
+        if (priveDock != null) {
+            if (position == positionChats()) {
+                priveDock.setSelected(org.telegram.prive.PriveChatListHooks.scope() == org.telegram.prive.PriveChatListHooks.SCOPE_CHANNELS ? org.telegram.prive.PriveDock.CHANNELS : org.telegram.prive.PriveDock.CHATS);
+            } else if (position == POSITION_CALLS_OR_SETTINGS) {
+                priveDock.setSelected(org.telegram.prive.PriveDock.SETTINGS);
+            }
+        }
     }
 
     public void setGestureSelectedOverride(float animatedPosition, boolean allow) {
@@ -1244,7 +1261,78 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         tabsView.setClickable(factor > 1);
         tabsView.setEnabled(factor > 1);
         tabsView.setAlpha(factor);
-        tabsView.setVisibility(factor > 0 ? View.VISIBLE : View.GONE);
+        tabsView.setVisibility(priveDock != null ? View.GONE : factor > 0 ? View.VISIBLE : View.GONE);
+        if (priveDock != null) {
+            priveDock.setAlpha(factor);
+            priveDock.setEnabled(factor >= 1);
+            priveDock.setVisibility(factor > 0 ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /* PRIVE: dock */
+    private org.telegram.prive.PriveDock priveDock;
+
+    public void priveUpdateDockBadge() {
+        if (priveDock == null) return;
+        int n = org.telegram.prive.PriveWebsiteChats.unreadTotal();
+        if (org.telegram.prive.PriveTelegramVisibility.isShown()) n += getMessagesController().unreadUnmutedDialogs;
+        priveDock.setBadge(org.telegram.prive.PriveDock.CHATS, n > 0 ? (n > 99 ? "99+" : String.valueOf(n)) : null);
+    }
+
+    private void onPriveDock(int item) {
+        final android.content.Context ctx = getParentActivity();
+        if (ctx == null || viewPager == null) return;
+        switch (item) {
+            case org.telegram.prive.PriveDock.CHATS:
+            case org.telegram.prive.PriveDock.CHANNELS: {
+                final int scope = item == org.telegram.prive.PriveDock.CHANNELS ? org.telegram.prive.PriveChatListHooks.SCOPE_CHANNELS : org.telegram.prive.PriveChatListHooks.SCOPE_ALL;
+                final boolean same = viewPager.getCurrentPosition() == positionChats() && priveDock.getSelected() == item;
+                if (org.telegram.prive.PriveChatListHooks.scope() == org.telegram.prive.PriveChatListHooks.SCOPE_CHANNELS || item == org.telegram.prive.PriveDock.CHANNELS) {
+                    org.telegram.prive.PriveChatListHooks.setScope(scope);
+                }
+                priveDock.setSelected(item);
+                if (same) {
+                    final BaseFragment fragment = getCurrentVisibleFragment();
+                    if (fragment instanceof MainTabsActivity.TabFragmentDelegate) ((MainTabsActivity.TabFragmentDelegate) fragment).onParentScrollToTop();
+                    return;
+                }
+                if (viewPager.getCurrentPosition() != positionChats()) {
+                    selectTab(positionChats(), true);
+                    viewPager.scrollToPosition(positionChats());
+                }
+                return;
+            }
+            case org.telegram.prive.PriveDock.WEBSITE:
+            case org.telegram.prive.PriveDock.ACCOUNT: {
+                org.json.JSONObject site = null;
+                try { org.json.JSONArray a = org.telegram.prive.PriveConfig.sites(); if (a != null && a.length() > 0) site = a.optJSONObject(0); } catch (Throwable ignore) {}
+                String url = site == null ? null : site.optString("url", null);
+                if (url == null || url.isEmpty()) {
+                    if (item == org.telegram.prive.PriveDock.ACCOUNT) {
+                        new org.telegram.ui.ActionBar.AlertDialog.Builder(ctx, resourceProvider)
+                            .setTitle("No website connected")
+                            .setMessage("Add a website to open its account page here.")
+                            .setPositiveButton("Add website", (d, w) -> org.telegram.prive.PriveWebsiteConnectActivity.open(ctx, "websites"))
+                            .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                            .show();
+                    } else {
+                        org.telegram.prive.PriveWebsiteConnectActivity.open(ctx, "websites");
+                    }
+                    return;
+                }
+                if (item == org.telegram.prive.PriveDock.ACCOUNT) {
+                    url = url + (url.contains("?") ? "&" : "?") + "prive_open=account";
+                }
+                org.telegram.prive.PriveSiteBrowserActivity.open(ctx, url, site.optString("name", ""), site.optString("icon", null), item);
+                return;
+            }
+            default: {
+                priveDock.setSelected(item);
+                if (viewPager.getCurrentPosition() == POSITION_CALLS_OR_SETTINGS) return;
+                selectTab(POSITION_CALLS_OR_SETTINGS, true);
+                viewPager.scrollToPosition(POSITION_CALLS_OR_SETTINGS);
+            }
+        }
     }
 
     @Override
@@ -1311,6 +1399,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     private void showAccountChangeHint() {
         if (accountSwitchHintShown) return;
+        if (priveDock != null) return; // PRIVE: no Profile tab, no account-switch hint
 
         if (accountSwitchHint == null && HintsController.Hint.AccountSwitchHint.show()) {
             AndroidUtilities.runOnUIThread(() -> {
