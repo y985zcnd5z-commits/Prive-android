@@ -1829,6 +1829,7 @@ public class PushListenerController {
                                 }
                                 String token = task.getResult();
                                 if (!TextUtils.isEmpty(token)) {
+                                    if (getPushType() == PUSH_TYPE_FIREBASE) org.telegram.prive.PriveDebugLog.log("FCM token present"); // PRIVE: value never logged
                                     PushListenerController.sendRegistrationToServer(getPushType(), token);
                                 }
                             });

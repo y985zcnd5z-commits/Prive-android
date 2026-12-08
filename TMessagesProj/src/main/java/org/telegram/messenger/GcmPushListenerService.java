@@ -8,6 +8,7 @@
 
 package org.telegram.messenger;
 
+import android.text.TextUtils;
 import androidx.annotation.NonNull;
 
 import com.google.firebase.messaging.FirebaseMessagingService;
@@ -24,7 +25,7 @@ public class GcmPushListenerService extends FirebaseMessagingService {
         long time = message.getSentTime();
 
         if (BuildVars.LOGS_ENABLED) {
-            FileLog.d("FCM received data: " + data + " from: " + from);
+            FileLog.d("FCM received data keys: " + (data == null ? "none" : data.keySet())); // PRIVE: keys only
         }
 
         if (data != null && data.containsKey("prive_update")) { // Prive server: a followed website posted an update
@@ -35,6 +36,7 @@ public class GcmPushListenerService extends FirebaseMessagingService {
             org.telegram.prive.PriveWcNotifier.onFcmWake();
             return;
         }
+        org.telegram.prive.PriveDebugLog.log("FCM push received (keys: " + (data == null ? "none" : data.keySet()) + ")"); // PRIVE
         PushListenerController.processRemoteMessage(PushListenerController.PUSH_TYPE_FIREBASE, data.get("p"), time);
     }
 
@@ -42,9 +44,10 @@ public class GcmPushListenerService extends FirebaseMessagingService {
     public void onNewToken(@NonNull String token) {
         AndroidUtilities.runOnUIThread(() -> {
             if (BuildVars.LOGS_ENABLED) {
-                FileLog.d("Refreshed FCM token: " + token);
+                FileLog.d("Refreshed FCM token: " + (TextUtils.isEmpty(token) ? "(empty)" : "(present)")); // PRIVE: never log the token
             }
             ApplicationLoader.postInitApplication();
+            org.telegram.prive.PriveDebugLog.log("FCM token " + (TextUtils.isEmpty(token) ? "EMPTY" : "present") + " (refreshed)"); // PRIVE
             PushListenerController.sendRegistrationToServer(PushListenerController.PUSH_TYPE_FIREBASE, token);
         });
     }
