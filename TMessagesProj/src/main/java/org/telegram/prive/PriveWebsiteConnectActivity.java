@@ -110,13 +110,16 @@ public class PriveWebsiteConnectActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        org.telegram.messenger.ApplicationLoader.postInitApplication(); // merge-285: a cold start straight into this screen (notification, restored task) must load the signed-in account first
         // Website Connect chats must not be screenshotted / screen-recorded (anti contact-leak).
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
 
         String tab = getIntent().getStringExtra(EXTRA_TAB);
         String connectSite = null, connectListing = null, openConv = null;
         Uri data = getIntent().getData();
-        if (data != null && "prive".equals(data.getScheme()) && "open".equals(data.getHost())) {
+        if (data != null && !PriveConsentActivity.useWebScreens() && PriveNativeApi.claimToken(data) != null) {
+            // t2914: an invite link wins over every other use of the link (prive://open is also the notification link)
+        } else if (data != null && "prive".equals(data.getScheme()) && "open".equals(data.getHost())) {
             openConv = data.getQueryParameter("conv"); // from a Website Connect notification
             if (openConv != null) PriveWcNotifier.clear(openConv);
             data = null;
@@ -132,7 +135,7 @@ public class PriveWebsiteConnectActivity extends Activity {
         // PRIVE t2849u: invite / connect tokens and "Connect your website" open the native screens (pref PriveConsentWeb = web pages)
         if (data != null && !PriveConsentActivity.useWebScreens()) {
             String claim = PriveNativeApi.claimToken(data);
-            if (claim != null) { PriveConsentActivity.open(this, claim); data = null; tab = "websites"; }
+            if (claim != null) { PriveInvite.openClaim(this, claim); data = null; tab = "websites"; } // t2914: also priveplus://open?url=<nested>, kept until sign-in
             else if ("offer".equals(data.isHierarchical() ? data.getQueryParameter("as") : null)) { PriveConsentActivity.open(this, null); data = null; tab = "websites"; }
             else if ("connect".equals(data.isHierarchical() ? data.getQueryParameter("as") : null)) { PriveConnectSiteActivity.open(this, null); data = null; tab = "websites"; }
         }
@@ -326,7 +329,7 @@ public class PriveWebsiteConnectActivity extends Activity {
         // PRIVE t2849u: the web page's invite / offer / Connect your website links open the native screens
         if (isOwnOrigin(u) && !PriveConsentActivity.useWebScreens() && u.isHierarchical()) {
             String claim = PriveNativeApi.claimToken(u);
-            if (claim != null) { PriveConsentActivity.open(this, claim); return true; }
+            if (claim != null) { PriveInvite.openClaim(this, claim); return true; }
             if ("offer".equals(u.getQueryParameter("as"))) { PriveConsentActivity.open(this, null); return true; }
             if ("connect".equals(u.getQueryParameter("as"))) { PriveConnectSiteActivity.open(this, null); return true; }
         }

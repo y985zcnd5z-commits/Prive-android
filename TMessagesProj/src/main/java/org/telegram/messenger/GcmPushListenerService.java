@@ -36,8 +36,10 @@ public class GcmPushListenerService extends FirebaseMessagingService {
             org.telegram.prive.PriveWcNotifier.onFcmWake();
             return;
         }
-        if (data != null && "bridge".equals(data.get("prive"))) { // PRIVE t2886u: website-chat push from the relay -> fetch + show now
-            org.telegram.prive.PriveWcNotifier.onFcmWake();
+        if (data != null && "bridge".equals(data.get("prive"))) { // PRIVE t2886u: website-chat push from the relay
+            // t2901u realtime: the push already carries title/body/thread, so show it NOW instead of waiting for a second HTTP round trip
+            // (/api/wc/pending), which only knows Website Connect chats the user is a member of and showed nothing for the other website chats.
+            org.telegram.prive.PriveWcNotifier.onBridgePush(data.get("thread"), data.get("title"), data.get("body"));
             return;
         }
         if (data != null && "test".equals(data.get("prive"))) { // PRIVE t2886u: relay test push, nothing Telegram to process

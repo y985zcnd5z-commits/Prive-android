@@ -52,6 +52,7 @@ public class PriveConsentActivity extends PriveNativeActivity {
     private String token, intro, username, errorText, doneText;
     private JSONObject info;
     private boolean agreed, busy = true, acceptedAny;
+    private volatile String openAfterUrl; // t2914: the claimed website (with ?prive_sso=<code>) to open in the Website tab when this screen closes
 
     private boolean connect() { return info != null && info.optBoolean("connect", false); }
     private JSONArray listings() { JSONArray a = info == null ? null : info.optJSONArray("listings"); return a == null ? new JSONArray() : a; }
@@ -123,6 +124,8 @@ public class PriveConsentActivity extends PriveNativeActivity {
             if (fr != null) {
                 PriveWebsiteChats.refresh();
                 if (PriveNativeApi.followClaimedWebsite(t)) PriveWebsiteChats.refresh();
+                // t2914: accepting the invite is the consent for the first Sign in with Prive: get the signed-in address of the website now
+                if (openAfterUrl == null) openAfterUrl = PriveNativeApi.claimedSiteSignInUrl(t);
             }
             AndroidUtilities.runOnUIThread(() -> {
                 if (isFinishing()) return;
@@ -167,7 +170,13 @@ public class PriveConsentActivity extends PriveNativeActivity {
 
     private void finishFlow() {
         if (acceptedAny) setResult(RESULT_OK);
+        final String open = acceptedAny ? openAfterUrl : null;
         finish();
+        if (open != null) {
+            String host = android.net.Uri.parse(open).getHost();
+            PriveDebugLog.log("consent: opening the claimed website in the Website tab");
+            PriveSiteBrowserActivity.open(this, open, host, null, PriveDock.WEBSITE);
+        }
     }
 
     @Override

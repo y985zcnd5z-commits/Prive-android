@@ -367,6 +367,10 @@ public class Browser {
         if (context == null || uri == null) {
             return;
         }
+        // PRIVE t2914: an invite / connect link tapped anywhere in the app (chat message, in-app browser, website chat) opens the native Accept invite screen, never a mini app or browser
+        if (org.telegram.prive.PriveInvite.handle(context, uri)) {
+            return;
+        }
         FeedReports.pendingLink.opened(uri.toString()); // a chat's open_link, sent at the open
         if (!keepWebAuthTokens) {
             uri = withoutWebAuthTokens(uri);

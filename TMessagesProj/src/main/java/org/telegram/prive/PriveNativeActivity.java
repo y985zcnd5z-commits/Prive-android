@@ -45,6 +45,7 @@ public abstract class PriveNativeActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        org.telegram.messenger.ApplicationLoader.postInitApplication(); // merge-285: a cold start straight into this screen (notification, restored task) must load the signed-in account first
         darkAtCreate = PriveNativeUi.dark();
         int bg = PriveNativeUi.bg(), fg = PriveNativeUi.text();
         root = new LinearLayout(this);

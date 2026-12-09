@@ -64,6 +64,59 @@ public final class PriveWcNotifier {
         Utilities.globalQueue.postRunnable(PriveWcNotifier::pollOnce);
     }
 
+    // t2901u/t2935u: one message must never be announced twice. A Website Connect message can reach the phone two ways: the FCM "bridge" push
+    // (shown at once) and the poll / legacy wake-up (/api/wc/pending). Per chat we count what each path already showed (120 s): the second path
+    // to see the same message consumes the count and shows nothing, whichever comes first. Counted per chat (not by text), because the push body
+    // and the poll text can differ (media labels); two identical texts in a row still produce two notifications.
+    private static final java.util.concurrent.ConcurrentHashMap<String, List<Long>> pushShown = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<String, List<Long>> pollShown = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long DEDUPE_MS = 120_000;
+
+    private static void markShown(java.util.concurrent.ConcurrentHashMap<String, List<Long>> m, String conv, long now) {
+        List<Long> l = m.get(conv);
+        if (l == null) { l = java.util.Collections.synchronizedList(new ArrayList<Long>()); List<Long> o = m.putIfAbsent(conv, l); if (o != null) l = o; }
+        l.add(now);
+    }
+
+    /** true (and the count is used up) when the other path already announced a message of this chat in the last 120 s. */
+    private static boolean consume(java.util.concurrent.ConcurrentHashMap<String, List<Long>> m, String conv, long now) {
+        List<Long> l = m.get(conv);
+        if (l == null) return false;
+        synchronized (l) {
+            for (int i = l.size() - 1; i >= 0; i--) if (now - l.get(i) > DEDUPE_MS) l.remove(i);
+            if (l.isEmpty()) return false;
+            l.remove(0);
+            return true;
+        }
+    }
+
+    /** "Fan Test ↔ Sunny Apartments" -> sender "Fan Test" + website/listing "Sunny Apartments" (same split the iPhone app uses). */
+    static String[] splitTitle(String t) {
+        int i = t.indexOf(" \u2194 ");
+        if (i > 0) {
+            String a = t.substring(0, i).trim(), b = t.substring(i + 3).trim();
+            if (!a.isEmpty()) return new String[]{a, b};
+        }
+        return new String[]{t, ""};
+    }
+
+    /** FCM "bridge" push from the relay (website chat): show the notification straight from the push data, no network round trip. */
+    public static void onBridgePush(String conv, String title, String body) {
+        if (conv == null || conv.isEmpty() || body == null) { onFcmWake(); return; } // old server payload: fall back to the poll
+        final long now = System.currentTimeMillis();
+        final String t = title == null || title.isEmpty() ? "Website Connect" : title;
+        final String[] who = splitTitle(t);
+        if (consume(pollShown, conv, now)) return; // the poll (30 s fallback) showed this message a moment ago
+        markShown(pushShown, conv, now);
+        org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
+            List<String[]> l = lines.get(conv);
+            if (l == null) { l = new ArrayList<>(); lines.put(conv, l); }
+            l.add(new String[]{who[0], body, String.valueOf(now), who[1]});
+            while (l.size() > 6) l.remove(0);
+            showAll(java.util.Collections.singleton(conv));
+        });
+    }
+
     private static String fcmSent;
     /** Tell the Prive server our FCM token so Website Connect messages are pushed instead of polled. */
     public static void registerFcm(String fcmToken) {
@@ -116,22 +169,31 @@ public final class PriveWcNotifier {
         long now = r.optLong("now", System.currentTimeMillis());
         if (msgs == null || msgs.length() == 0) { PriveConfig.setWcSince(Math.max(since, now - 5000)); return; }
         long maxAt = since;
+        boolean added = false;
+        java.util.Set<String> changed = new java.util.HashSet<>();
+        final long nowMs = System.currentTimeMillis();
         for (int i = 0; i < msgs.length(); i++) {
             JSONObject m = msgs.optJSONObject(i);
             if (m == null) continue;
             maxAt = Math.max(maxAt, m.optLong("at"));
             String conv = m.optString("convId");
+            if (consume(pushShown, conv, nowMs)) continue; // t2935u: already announced by the FCM push
+            markShown(pollShown, conv, nowMs);
             List<String[]> l = lines.get(conv);
             if (l == null) { l = new ArrayList<>(); lines.put(conv, l); }
             l.add(new String[]{m.optString("title", "Website Connect"), m.optString("text", ""), String.valueOf(m.optLong("at")), m.optString("site", "")});
             while (l.size() > 6) l.remove(0);
+            added = true;
+            changed.add(conv);
         }
         PriveConfig.setWcSince(maxAt);
-        final long fMax = maxAt;
-        org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> showAll(fMax));
+        if (!added) return; // t2935u: everything was already shown from the push; re-posting the notification would ring a second time
+        final java.util.Set<String> fChanged = changed;
+        org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> showAll(fChanged));
     }
 
-    private static void showAll(long when) {
+    /** Re-posts every chat notification (the group needs them all), but only the chats in {@code alertConvs} may ring: an older chat is re-posted silently. */
+    private static void showAll(java.util.Set<String> alertConvs) {
         Context c = ApplicationLoader.applicationContext;
         ensureChannel(c);
         NotificationManagerCompat nm = NotificationManagerCompat.from(c);
@@ -157,6 +219,7 @@ public final class PriveWcNotifier {
                         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
                         .setAutoCancel(true)
+                        .setOnlyAlertOnce(!alertConvs.contains(conv))
                         .setNumber(l.size())
                         .setWhen(Long.parseLong(l.get(l.size() - 1)[2]))
                         .setContentIntent(openIntent(c, conv, id))
@@ -170,7 +233,8 @@ public final class PriveWcNotifier {
                         .setColor(0xFFC9A86A)
                         .setContentTitle("Website Connect")
                         .setContentText(total + " new message" + (total == 1 ? "" : "s"))
-                        .setGroup(GROUP).setGroupSummary(true).setAutoCancel(true);
+                        .setGroup(GROUP).setGroupSummary(true).setAutoCancel(true)
+                        .setOnlyAlertOnce(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN);
                 nm.notify(SUMMARY_ID, s.build());
             }
         } catch (SecurityException ignore) { /* POST_NOTIFICATIONS not granted */ }

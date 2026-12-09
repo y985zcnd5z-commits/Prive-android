@@ -1558,6 +1558,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (GiftRecipientSheet.handleIntent(intent, progress)) {
             return true;
         }
+        if (org.telegram.prive.PriveInvite.handleIntent(this, intent)) { // PRIVE t2914: t.me / tg:// startapp or priveplus:// invite links opened into the app: native Accept invite, no mini app
+            return true;
+        }
         if (AndroidUtilities.handleProxyIntent(this, intent, true)) {
             return true;
         }
@@ -7249,6 +7252,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         LocationController.onAppResumed();
         checkWasMutedByAdmin(true);
         org.telegram.prive.PriveAutoUpdate.onResume(this); // PRIVE: in-app update (sideloaded beta)
+        org.telegram.prive.PriveInvite.onResume(this); // PRIVE t2914: an invite kept before sign-in opens now
         //FileLog.d("UI resume time = " + (SystemClock.elapsedRealtime() - ApplicationLoader.startTime));
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.startAllHeavyOperations, 4096);
         MediaController.getInstance().setFeedbackView(feedbackView = actionBarLayout.getView(), true);

@@ -149,6 +149,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="prive" android:host="connect" />
             </intent-filter>
+            <!-- t2914: priveplus://open?url=<encoded Prive invite link> (what the Prive server's /get page fires) opens the native Accept invite screen -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="priveplus" android:host="open" />
+            </intent-filter>
             <!-- Verified App Link: https://priveconnect.com/app/?connect=<site>&listing=<id> opens here (assetlinks.json on the server) -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />

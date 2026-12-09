@@ -104,17 +104,98 @@ public final class PriveNativeApi {
 
     public static boolean validToken(String t) { return t != null && t.matches("^[A-Za-z0-9_-]{6,80}$"); }
 
-    /** Invite / connect token from a Prive link (claim=, prive_claim=, or connect=pcl_...), null when the link has none. */
-    public static String claimToken(Uri u) {
-        if (u == null || !u.isHierarchical()) return null;
+    /**
+     * Invite / connect token from a Prive link (claim=, prive_claim=, or connect=pcl_...), null when the link has none.
+     * t2914: also read from the fragment (#claim=.., #/?connect=pcl_..), from Telegram deep links that carry one
+     * (t.me/&lt;bot&gt;?startapp=pcl_.., t.me/&lt;bot&gt;/&lt;app&gt;?startapp=claim_.., tg://resolve?..&startapp=..) and from a nested Prive link,
+     * e.g. what the Prive server's /get page hands to the app: priveplus://open?url=&lt;encoded https://priveconnect.com/app/?connect=pcl_..&gt;
+     * (url / u / link / target / redirect / next, also encoded twice; at most 3 levels; the inner link must itself be a Prive link).
+     */
+    public static String claimToken(Uri u) { return claimToken(u, 0); }
+
+    public static String claimToken(String url) {
+        if (url == null || url.length() > 4000) return null;
+        try { return claimToken(Uri.parse(url), 0); } catch (Exception e) { return null; }
+    }
+
+    private static String claimToken(Uri u, int depth) {
+        if (u == null || !u.isHierarchical() || depth > 3) return null;
+        java.util.List<String[]> items = queryItems(u.getEncodedQuery());
+        String frag = u.getEncodedFragment();
+        if (frag != null && !frag.isEmpty()) {
+            int q = frag.indexOf('?');
+            items.addAll(queryItems(q >= 0 ? frag.substring(q + 1) : frag));
+        }
         for (String name : new String[]{"claim", "prive_claim", "connect"}) {
-            String v = u.getQueryParameter(name);
-            if (validToken(v)) {
-                if ("connect".equals(name) && !v.startsWith("pcl_")) continue; // connect= is also a site key (old add-site links)
-                return v;
+            for (String[] it : items) {
+                if (!name.equals(it[0]) || !validToken(it[1])) continue;
+                if ("connect".equals(name) && !it[1].startsWith("pcl_")) continue; // connect= is also a site key (old add-site links)
+                return it[1];
+            }
+        }
+        for (String name : new String[]{"startapp", "start", "startattach", "tgWebAppStartParam"}) {
+            for (String[] it : items) {
+                if (!name.equals(it[0]) || it[1] == null) continue;
+                String v = it[1];
+                if (v.startsWith("pcl_") && validToken(v)) return v;
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(claim|invite)[_-]([A-Za-z0-9_-]{6,80})$").matcher(v);
+                if (m.matches()) return m.group(2);
+            }
+        }
+        for (String name : new String[]{"url", "u", "link", "target", "redirect", "next"}) {
+            for (String[] it : items) {
+                if (!name.equals(it[0]) || it[1] == null || it[1].isEmpty() || it[1].length() >= 2000) continue;
+                String raw = it[1];
+                if (!raw.contains("://")) { try { String once = Uri.decode(raw); if (once.contains("://")) raw = once; } catch (Exception ignore) {} } // encoded twice
+                Uri inner;
+                try { inner = Uri.parse(raw); } catch (Exception e) { continue; }
+                if (!isNestedPriveLink(inner)) continue;
+                String t = claimToken(inner, depth + 1);
+                if (t != null) return t;
             }
         }
         return null;
+    }
+
+    private static java.util.List<String[]> queryItems(String encodedQuery) {
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        if (encodedQuery == null || encodedQuery.isEmpty()) return out;
+        for (String part : encodedQuery.split("&")) {
+            if (part.isEmpty()) continue;
+            int e = part.indexOf('=');
+            String k = e < 0 ? part : part.substring(0, e), v = e < 0 ? "" : part.substring(e + 1);
+            try { out.add(new String[]{Uri.decode(k), Uri.decode(v.replace('+', ' '))}); } catch (Exception ignore) {}
+        }
+        return out;
+    }
+
+    /** A link a Prive link may be wrapped in: the app's own schemes or the Prive server (the real address, or the one this build talks to). */
+    private static boolean isNestedPriveLink(Uri u) {
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(java.util.Locale.ROOT);
+        if (scheme.equals("prive") || scheme.equals("priveplus")) return true;
+        return isPriveServerUri(u);
+    }
+
+    private static boolean isPriveServerUri(Uri u) {
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(java.util.Locale.ROOT);
+        if (!scheme.equals("https") && !scheme.equals("http")) return false;
+        String h = normHost(u.getHost());
+        if (h.isEmpty()) return false;
+        if (h.equals("priveconnect.com")) return true;
+        try { return h.equals(normHost(Uri.parse(PriveServer.baseUrl()).getHost())); } catch (Exception e) { return false; }
+    }
+
+    /**
+     * t2914: true for a link Prive+ itself must handle as an invite / connect link: the app's schemes, the Prive server (/app, /get, /web...) and
+     * Telegram deep links (t.me/..., tg://) that carry a Connect token in startapp. Ordinary links (also t.me ones without a token) are false.
+     */
+    public static boolean isInviteLink(Uri u) {
+        if (u == null || !u.isHierarchical() || u.toString().length() > 4000) return false;
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(java.util.Locale.ROOT);
+        boolean ours = scheme.equals("prive") || scheme.equals("priveplus") || isPriveServerUri(u);
+        boolean tg = scheme.equals("tg") || ((scheme.equals("https") || scheme.equals("http")) && ("t.me".equals(normHost(u.getHost())) || "telegram.me".equals(normHost(u.getHost()))));
+        if (!ours && !tg) return false;
+        return claimToken(u, 0) != null;
     }
 
     /** {site{name,domain}, label, claimed, connect, consentText, listings[{id,title,url,image}], count}. */
@@ -203,6 +284,35 @@ public final class PriveNativeApi {
         return null;
     }
 
+    /** t2911u: result of a Sign in with Prive request for a website that was opened from the dock. */
+    public static final class SignIn {
+        /** Signed address to open; null = open the plain address. */
+        public String url;
+        /** The server refused the silent code with 403 not_previously_signed_in: the person has to agree once. */
+        public boolean firstSignInNeeded;
+    }
+
+    /** t2911u: Sign in with Prive for a website opened in the Website / Account tab. interactive=false is the silent code (the server
+     *  refuses it with 403 not_previously_signed_in for a first-time visitor, which sets firstSignInNeeded); interactive=true is the
+     *  one-time code after the person agreed. Blocking; never throws. */
+    public static SignIn siteSignIn(String url, boolean interactive) {
+        SignIn out = new SignIn();
+        if (!isLinked() || url == null || !url.startsWith("https://")) { PriveDebugLog.log("site: sign-in skipped linked=" + isLinked()); return out; }
+        try {
+            JSONObject b = new JSONObject().put("url", url);
+            if (interactive) b.put("interactive", true);
+            Res r = call("/api/connect/sso/issue", b, true);
+            PriveDebugLog.log("site: sign-in status " + r.status);
+            if (r.status == 200 && r.json.optBoolean("ok", false)) {
+                String u = PriveSiteJson.nonEmpty(r.json.optString("url", null));
+                if (u != null && u.startsWith("https://")) out.url = u;
+            } else if (r.status == 403 && "not_previously_signed_in".equals(r.json.optString("error", ""))) {
+                out.firstSignInNeeded = true;
+            }
+        } catch (Exception e) { PriveDebugLog.log("site: sign-in call failed " + e.getClass().getSimpleName()); }
+        return out;
+    }
+
     /** After an accepted invite: follow the invite's website (if not followed / owned yet). Blocking. true = changed. */
     public static boolean followClaimedWebsite(String token) {
         try {
@@ -221,6 +331,26 @@ public final class PriveNativeApi {
         } catch (ApiException e) {
             PriveDebugLog.log("consent: follow failed " + e.status);
             return false;
+        }
+    }
+
+    /**
+     * t2914: after an accepted invite: the invite's website address, with a single-use Sign in with Prive code (?prive_sso=pso_..) when the Prive
+     * server issues one (accepting the invite counts as the consent for the first sign-in). Blocking. null = no website known.
+     */
+    public static String claimedSiteSignInUrl(String token) {
+        try {
+            JSONObject info = claimDetails(token);
+            if (!info.optBoolean("claimed", false)) return null;
+            String domain = PriveSiteJson.nonEmpty(PriveSiteJson.string(PriveSiteJson.get(info, "site.domain")));
+            if (domain == null) return null;
+            String base = domain.contains("://") ? domain : "https://" + normHost(domain) + "/";
+            String code = siteSignInCode(base);
+            if (code == null) { PriveDebugLog.log("consent: no sign-in code for the claimed website"); return base; }
+            PriveDebugLog.log("consent: sign-in code issued for the claimed website");
+            return base + (base.contains("?") ? "&" : "?") + "prive_sso=" + Uri.encode(code);
+        } catch (ApiException e) {
+            return null;
         }
     }
 
