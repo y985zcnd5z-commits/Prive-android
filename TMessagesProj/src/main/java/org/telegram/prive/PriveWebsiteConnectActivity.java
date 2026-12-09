@@ -429,6 +429,19 @@ public class PriveWebsiteConnectActivity extends Activity {
             }
 
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) { if (health != null) health.nav(); }
+
+            @Override
+            public void onPageCommitVisible(WebView view, String url) { if (health != null) health.nav(); }
+
+            // t3056: the shared web renderer hung or crashed: rebuild this screen (fresh renderer) instead of "Connecting..." forever / an app crash
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                if (health != null) health.stop();
+                return PriveWebHealth.onGone(PriveWebsiteConnectActivity.this, view, detail, "wc");
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 if (pendingThenUrl != null && url != null && url.contains("/app/")) {
                     final String then = pendingThenUrl;
@@ -452,8 +465,24 @@ public class PriveWebsiteConnectActivity extends Activity {
         });
     }
 
+    private PriveWebHealth health; // t3056
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (health == null && webView != null) health = new PriveWebHealth(this, webView, "wc");
+        if (health != null && webView != null) health.start();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (health != null) health.stop();
+    }
+
     @Override
     protected void onDestroy() {
+        if (health != null) health.stop(); // t3056
         if ("choose".equals(currentTab)) PriveFirstRun.chooserDone();
         if (webView != null) { webView.destroy(); webView = null; }
         super.onDestroy();

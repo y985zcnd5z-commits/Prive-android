@@ -79,6 +79,8 @@ public class PriveSiteBrowserActivity extends Activity {
     private FrameLayout root;
     private LinearLayout sheet;
     private boolean closing, haveFavicon;
+    private boolean tabMode; // t3056: opened from the dock (a tab, not a sheet)
+    private PriveWebHealth health; // t3056
     private static final int DIM = 0x99000000;
 
     // ---- dock + auto-hide (iPhone t2862u: scroll / keyboard / sheet / page reasons; handle tap brings it back) ----
@@ -100,18 +102,21 @@ public class PriveSiteBrowserActivity extends Activity {
         String url = getIntent().getStringExtra("url");
         String name = getIntent().getStringExtra("name");
         final boolean light = !org.telegram.ui.ActionBar.Theme.isCurrentThemeDark(); // follow the app's day / night theme
+        // t3056 (Mark): opened from the dock = the Website / Account / Live TAB, like the iPhone: the page fills the tab under the
+        // status bar, no sheet chrome (no X, site title or menu, no progress line), no slide-up, the dock stays below
+        tabMode = getIntent().getIntExtra("dock", -1) >= 0;
         int bg = light ? 0xFFF8F4F4 : 0xFF110C0D, fg = light ? 0xFF110C0D : 0xFFF8F2F3, gold = light ? 0xFFC4193A : 0xFFFF7A8A;
 
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         root = new FrameLayout(this);
-        root.setBackgroundColor(0);
+        root.setBackgroundColor(tabMode ? bg : 0);
 
         sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable sbg = new GradientDrawable();
         sbg.setColor(bg);
         float r = dp(12);
-        sbg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        if (!tabMode) sbg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         sheet.setBackground(sbg);
         sheet.setClipToOutline(true);
 
@@ -144,12 +149,14 @@ public class PriveSiteBrowserActivity extends Activity {
         more.setOnClickListener(this::showMenu);
         bar.addView(more, new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.MATCH_PARENT));
         sheet.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+        if (tabMode) bar.setVisibility(View.GONE);
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
         progress.setProgressTintList(android.content.res.ColorStateList.valueOf(gold));
         progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.TRANSPARENT));
         sheet.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
+        if (tabMode) progress.setVisibility(View.GONE);
 
         webView = new WebView(this);
         webView.setBackgroundColor(bg);
@@ -163,7 +170,7 @@ public class PriveSiteBrowserActivity extends Activity {
         webView.setWebChromeClient(new WebChromeClient() {
             @Override public void onProgressChanged(WebView view, int p) {
                 progress.setProgress(p);
-                progress.setVisibility(p >= 100 ? View.INVISIBLE : View.VISIBLE);
+                progress.setVisibility(tabMode ? View.GONE : p >= 100 ? View.INVISIBLE : View.VISIBLE);
             }
             @Override public void onReceivedTitle(WebView view, String t) {
                 if (TextUtils.isEmpty(getIntent().getStringExtra("name")) && !TextUtils.isEmpty(t) && !t.startsWith("http")) titleView.setText(t);
@@ -178,9 +185,14 @@ public class PriveSiteBrowserActivity extends Activity {
         webView.addJavascriptInterface(new AdminChatBridge(), "PriveAdminChat"); // t2903u
         PriveSiteApp.prefetch(url);
         webView.setWebViewClient(new WebViewClient() {
-            @Override public void onPageCommitVisible(WebView view, String u) { injectDockScript(); }
+            @Override public void onPageCommitVisible(WebView view, String u) { if (health != null) health.nav(); injectDockScript(); }
             @Override public void onPageFinished(WebView view, String u) { injectDockScript(); injectRouteScript(); injectAdminChatScript(); probeLive(); if (codeGate != null) codeGate.probe(); }
-            @Override public void onPageStarted(WebView view, String u, Bitmap f) { hideScroll = false; hideSheet = false; hidePage = false; applyDock(); }
+            @Override public void onPageStarted(WebView view, String u, Bitmap f) { if (health != null) health.nav(); hideScroll = false; hideSheet = false; hidePage = false; applyDock(); }
+            // t3056: the shared web renderer hung or crashed: rebuild this screen with a fresh one instead of a blank page / app crash
+            @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                if (health != null) health.stop();
+                return PriveWebHealth.onGone(PriveSiteBrowserActivity.this, view, detail, "site");
+            }
             // t2911u: a domain that does not exist (DNS) -> our own "Website not found" message with Retry, same wording as the iPhone
             @Override public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
                 if (request == null || !request.isForMainFrame() || error == null) return;
@@ -269,7 +281,7 @@ public class PriveSiteBrowserActivity extends Activity {
             androidx.core.graphics.Insets b = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             androidx.core.graphics.Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sheet.getLayoutParams();
-            lp.topMargin = b.top + dp(6);   // like Telegram's full-size mini app sheet: just below the status bar
+            lp.topMargin = b.top + (tabMode ? 0 : dp(6));   // sheet: like Telegram's full-size mini app sheet, just below the status bar; tab: right under it
             lp.leftMargin = b.left; lp.rightMargin = b.right;
             sheet.setLayoutParams(lp);
             insetBottom = b.bottom;
@@ -342,7 +354,8 @@ public class PriveSiteBrowserActivity extends Activity {
         loadSite(liveFirst != null ? liveFirst : url);
 
         // slide up
-        root.post(() -> { setOffset(root.getHeight()); animateTo(0, null); });
+        if (!tabMode) root.post(() -> { setOffset(root.getHeight()); animateTo(0, null); });
+        health = new PriveWebHealth(this, webView, "site"); // t3056
     }
 
     /** Show or hide the dock for the current reasons; the page's bottom inset follows the dock. */
@@ -581,6 +594,11 @@ public class PriveSiteBrowserActivity extends Activity {
     private void dismiss() {
         if (closing) return;
         closing = true;
+        if (tabMode) { // t3056: leaving the tab (Back on the first page) = the Chats tab, no sheet animation
+            pendingMainTab = PriveDock.CHATS;
+            finish(); overridePendingTransition(0, 0);
+            return;
+        }
         animateTo(root.getHeight(), () -> { finish(); overridePendingTransition(0, 0); });
     }
 
@@ -635,6 +653,7 @@ public class PriveSiteBrowserActivity extends Activity {
         if (liveProbe != null) AndroidUtilities.cancelRunOnUIThread(liveProbe); // t2953u
         if (codeGate != null) codeGate.stop(); // t3007u
         if (websiteTabRef != null && websiteTabRef.get() == this) websiteTabRef = null;
+        if (health != null) health.stop(); // t3056
         if (webView != null) { webView.destroy(); webView = null; }
         super.onDestroy();
     }
@@ -889,11 +908,13 @@ public class PriveSiteBrowserActivity extends Activity {
 
     @Override protected void onPause() {
         super.onPause();
+        if (health != null) health.stop(); // t3056
         if (codeGate != null) codeGate.onPause(); // t3007u: Recents shows no page
     }
 
     @Override protected void onResume() {
         super.onResume();
+        if (health != null && webView != null) health.start(); // t3056
         if (codeGate != null) codeGate.onResume(); // t3007u
         // t2911u: back from Website Connect (the wrong website may have been unfollowed): load this tab's website again
         if (notFoundView != null && notFoundView.getVisibility() == View.VISIBLE && retryUrl != null) {
