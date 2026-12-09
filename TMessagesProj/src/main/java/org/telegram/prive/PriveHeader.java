@@ -37,6 +37,14 @@ public final class PriveHeader {
         compose.setContentDescription("New message");
         compose.setOnClickListener(v -> { if (onCompose != null) onCompose.run(); });
         actionBar.addView(compose, LayoutHelper.createFrame(44, 44, Gravity.BOTTOM | Gravity.RIGHT, 0, 0, 16, 6));
+        // PRIVE t3029u: eye button -> Prive+ hides behind a working calculator (the PIN is chosen on first use)
+        EyePill eye = new EyePill(c);
+        eye.setContentDescription(PriveHideMode.str(PriveHideStrings.EYE));
+        eye.setTag("Prive.Hide.Eye");
+        eye.setOnClickListener(v -> PriveHideMode.hideRequested(AndroidUtilities.findActivity(v.getContext())));
+        actionBar.addView(eye, LayoutHelper.createFrame(44, 44, Gravity.BOTTOM | Gravity.RIGHT, 0, 0, 16 + 44 + 8, 6));
+        PriveHideMode.registerEye(eye);
+        eye.refresh();
         return edit;
     }
 
@@ -47,6 +55,7 @@ public final class PriveHeader {
             if (v instanceof Pill) {
                 v.setAlpha(Math.max(0f, Math.min(1f, alpha)));
                 v.setVisibility(alpha <= 0.01f ? View.INVISIBLE : View.VISIBLE);
+                if (v instanceof EyePill && !PriveHideMode.showsEyeButton()) v.setVisibility(View.GONE); // PRIVE t3029u
             }
         }
     }
@@ -57,10 +66,10 @@ public final class PriveHeader {
         actionBar.setTitle("Chats");
     }
 
-    static int text(boolean dark) { return dark ? 0xFFF3EDE2 : 0xFF0A0B12; }
+    static int text(boolean dark) { return dark ? 0xFFF8F2F3 : 0xFF110C0D; }
 
     @SuppressLint("ViewConstructor")
-    static final class Pill extends View {
+    static class Pill extends View { // PRIVE t3029u: not final (EyePill)
         private final String label;
         private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG), ip = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -82,6 +91,9 @@ public final class PriveHeader {
 
         @Override public void setPressed(boolean p) { super.setPressed(p); setAlpha(p ? 0.6f : 1f); }
 
+        /** PRIVE t3029u: subclasses draw their own icon (true = drawn). */
+        boolean drawIcon(Canvas canvas, float w, float h, int fg) { return false; }
+
         @Override protected void onMeasure(int w, int h) {
             int width = label == null ? dp(44) : Math.max(dp(44), (int) Math.ceil(tp.measureText(label)) + dp(30));
             setMeasuredDimension(width, dp(44));
@@ -91,8 +103,8 @@ public final class PriveHeader {
             boolean dark = Theme.isCurrentThemeDark();
             float w = getWidth(), h = getHeight(), half = dp(0.5f);
             r.set(half, half, w - half, h - half);
-            fill.setColor(dark ? 0xFF22232C : 0xFFFFFFFF);
-            stroke.setColor(dark ? 0x1FFFFFFF : 0x1F0A0B12);
+            fill.setColor(dark ? 0xFF2A1F22 : 0xFFFFFFFF);
+            stroke.setColor(dark ? 0x1FFFFFFF : 0x1F110C0D);
             canvas.drawRoundRect(r, h / 2, h / 2, fill);
             canvas.drawRoundRect(r, h / 2, h / 2, stroke);
             int fg = text(dark);
@@ -102,6 +114,7 @@ public final class PriveHeader {
                 canvas.drawText(label, (w - tp.measureText(label)) / 2, h / 2 - (fm.ascent + fm.descent) / 2, tp);
                 return;
             }
+            if (drawIcon(canvas, w, h, fg)) return; // PRIVE t3029u: other icons (eye)
             // square.and.pencil
             float s = dp(22) / 24f;
             canvas.save();
@@ -119,6 +132,41 @@ public final class PriveHeader {
             path.moveTo(19.2f, 2.8f); path.lineTo(21.2f, 4.8f); path.lineTo(12.2f, 13.8f); path.lineTo(9.4f, 14.6f); path.lineTo(10.2f, 11.8f); path.close();
             canvas.drawPath(path, ip);
             canvas.restore();
+        }
+    }
+
+    /** PRIVE t3029u: the eye pill (hide with calculator); gone when hiding is off or the eye trigger is not chosen. */
+    @SuppressLint("ViewConstructor")
+    static final class EyePill extends Pill {
+        EyePill(Context c) { super(c, null); }
+
+        void refresh() { setVisibility(PriveHideMode.showsEyeButton() ? (getAlpha() <= 0.01f ? View.INVISIBLE : View.VISIBLE) : View.GONE); }
+
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (visibility == View.VISIBLE) refresh();
+        }
+
+        @Override boolean drawIcon(Canvas canvas, float w, float h, int fg) {
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setColor(fg);
+            float s = dp(22) / 24f;
+            canvas.save();
+            canvas.translate((w - dp(22)) / 2, (h - dp(22)) / 2);
+            canvas.scale(s, s);
+            p.setStrokeWidth(1.9f);
+            Path e = new Path();
+            e.moveTo(2f, 12f);
+            e.quadTo(12f, 2.5f, 22f, 12f);
+            e.quadTo(12f, 21.5f, 2f, 12f);
+            e.close();
+            canvas.drawPath(e, p);
+            canvas.drawCircle(12f, 12f, 3.4f, p);
+            canvas.restore();
+            return true;
         }
     }
 }

@@ -1,7 +1,7 @@
 /*
  * Prive+ — unofficial Telegram client. GPL v2 or later.
  * t2849u (M0): shared look for the native Prive+ screens (invite consent, Connect your website, website screens):
- * fan palette — night #1A140C with gold #F0C060, day cream #F7F5F0 with gold #A87508; pink #FF5CAA for creator / team
+ * fan palette — night #110C0D with gold #FF7A8A, day cream #F8F4F4 with gold #C4193A; pink #FF5CAA for creator / team
  * screens. Grouped cards, rows, chips, badges, buttons, toasts and a small image loader. No highlight capsule.
  */
 package org.telegram.prive;
@@ -40,17 +40,17 @@ public final class PriveNativeUi {
     private PriveNativeUi() {}
 
     public static boolean dark() { return PriveBrand.isDark(); }
-    public static int bg() { return dark() ? PriveBrand.FAN_DARK : 0xFFF7F5F0; }
-    public static int bar() { return dark() ? PriveBrand.FAN_DARK : 0xFFF7F5F0; }
-    public static int card() { return dark() ? 0xFF2A2217 : 0xFFFFFFFF; }
-    public static int text() { return dark() ? 0xFFF3EDE2 : 0xFF0A0B12; }
-    public static int secondary() { return dark() ? 0x99F3EDE2 : 0x990A0B12; }
-    public static int divider() { return dark() ? 0x1FF3EDE2 : 0x140A0B12; }
-    public static int pill() { return dark() ? 0x24F3EDE2 : 0x120A0B12; }
+    public static int bg() { return dark() ? PriveBrand.FAN_DARK : 0xFFF8F4F4; }
+    public static int bar() { return dark() ? PriveBrand.FAN_DARK : 0xFFF8F4F4; }
+    public static int card() { return dark() ? 0xFF2A1F22 : 0xFFFFFFFF; }
+    public static int text() { return dark() ? 0xFFF8F2F3 : 0xFF110C0D; }
+    public static int secondary() { return dark() ? 0x99F8F2F3 : 0x99110C0D; }
+    public static int divider() { return dark() ? 0x1FF8F2F3 : 0x14110C0D; }
+    public static int pill() { return dark() ? 0x24F8F2F3 : 0x12110C0D; }
     public static int gold() { return PriveBrand.gold(); }
     public static final int PINK = PriveBrand.PINK;
     /** Ink on a pink / gold fill. */
-    public static final int INK = 0xFF0A0B12;
+    public static final int INK = 0xFF110C0D;
 
     /** "team" and "creator" screens use the creator pink; "fan" screens the gold. */
     public static int accent(String audience) { return "fan".equals(audience) ? gold() : PINK; }

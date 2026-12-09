@@ -50,10 +50,10 @@ public final class PriveConfig {
     public static boolean isLight() { return "light".equals(theme()); }
 
     // Prive Noir / Light palette for native Prive screens.
-    public static int bg() { return isLight() ? 0xFFF7F5F0 : 0xFF0A0B12; }
-    public static int fg() { return isLight() ? 0xFF0A0B12 : 0xFFF3EDE2; }
-    public static int muted() { return isLight() ? 0xFF5B6475 : 0xFFA89F90; }
-    public static int gold() { return isLight() ? 0xFF7D5F22 : 0xFFC9A86A; }
-    public static int card() { return isLight() ? 0xFFFFFFFF : 0xFF0E1020; }
-    public static int border() { return isLight() ? 0xFFE6E1D6 : 0x38C9A86A; }
+    public static int bg() { return isLight() ? 0xFFF8F4F4 : 0xFF110C0D; }
+    public static int fg() { return isLight() ? 0xFF110C0D : 0xFFF8F2F3; }
+    public static int muted() { return isLight() ? 0xFF5D4F52 : 0xFFB0A0A3; }
+    public static int gold() { return isLight() ? 0xFFC4193A : 0xFFFF7A8A; }
+    public static int card() { return isLight() ? 0xFFFFFFFF : 0xFF1C1416; }
+    public static int border() { return isLight() ? 0xFFEBDFE1 : 0x38FF7A8A; }
 }

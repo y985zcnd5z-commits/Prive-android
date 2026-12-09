@@ -501,8 +501,8 @@ public class PriveConnectSiteActivity extends PriveNativeActivity {
     }
 
     static void tintSwitch(android.widget.Switch sw, int accent) {
-        int off = PriveNativeUi.dark() ? 0xFF8A8174 : 0xFFBDB6AA;
-        sw.setThumbTintList(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{0xFFFFFFFF, 0xFFF3F1EC}));
+        int off = PriveNativeUi.dark() ? 0xFF8A8174 : 0xFFBDB0B3;
+        sw.setThumbTintList(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{0xFFFFFFFF, 0xFFF5F0F1}));
         sw.setTrackTintList(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{accent, off}));
     }
 

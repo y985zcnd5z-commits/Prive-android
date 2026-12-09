@@ -2,7 +2,7 @@
  * Prive+ — unofficial Telegram client. GPL v2 or later.
  * The iPhone Prive+ dock (PriveDockTabs.swift): one floating rounded bar, four items left to right, evenly spaced
  *   Chats · Website · Account · Settings (Channels is a chip in the chat list's top filter bar)
- * Selected item = gold (day #A87508, night #F0C060); unselected bright white on the night bar, dark on the light day bar; red unread badge; no capsule.
+ * Selected item = gold (day #C4193A, night #FF7A8A); unselected bright white on the night bar, dark on the light day bar; red unread badge; no capsule.
  * Icons are vector paths shaped like the iOS SF symbols (bubble.left.and.bubble.right.fill, globe,
  * person.crop.circle, gearshape). Account shows the user's round avatar when there is one (website account avatar, else the
  * Telegram profile photo, else the person icon): thin gold ring when selected.. Colours are read from the current theme on every draw.
@@ -27,15 +27,19 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 @SuppressLint("ViewConstructor")
 public class PriveDock extends View {
-    public static final int CHATS = 0, WEBSITE = 1, ACCOUNT = 2, SETTINGS = 3;
-    private static final int N = 4;
-    private static final String[] LABELS = {"Chats", "Website", "Account", "Settings"};
+    // t2953u (Mark): one identical bar on every page: Chats · Website · Account · Live · Settings. Live (item id LIVE) is in the
+    // bar only while the current website offers it (its PriveNav.items() has an item with the generic icon "live"); otherwise the
+    // other four spread evenly. Item ids stay the same; only the visible order changes.
+    public static final int CHATS = 0, WEBSITE = 1, ACCOUNT = 2, SETTINGS = 3, LIVE = 4;
+    private static final String[] LABELS = {"Chats", "Website", "Account", "Settings", "Live"};
+    private int[] order = {CHATS, WEBSITE, ACCOUNT, SETTINGS};
+    private int N = 4;
 
     public interface Callback { void onTab(int item); }
 
     private final Callback callback;
     private int selected = CHATS;
-    private final String[] badges = new String[N];
+    private final String[] badges = new String[5];
     private int pressed = -1;
     private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG), border = new Paint(Paint.ANTI_ALIAS_FLAG), ip = new Paint(Paint.ANTI_ALIAS_FLAG), bp = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG), btp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -55,17 +59,57 @@ public class PriveDock extends View {
         setContentDescription("Chats, Website, Account, Settings");
     }
 
+    public boolean isLiveShown() { return N == 5; }
+    /** t2953u: add / drop the Live item. */
+    public void setLiveAvailable(boolean on) {
+        if (on == (N == 5)) return;
+        order = on ? new int[]{CHATS, WEBSITE, ACCOUNT, LIVE, SETTINGS} : new int[]{CHATS, WEBSITE, ACCOUNT, SETTINGS};
+        N = order.length;
+        if (!on && selected == LIVE) selected = WEBSITE;
+        setContentDescription(on ? "Chats, Website, Account, Live, Settings" : "Chats, Website, Account, Settings");
+        PriveDebugLog.log("dock: Live item " + (on ? "added" : "removed"));
+        invalidate();
+    }
+
+    // ---- t2953u: the website's Live item, remembered per site (scheme+host+port) from its last non-empty nav answer ----
+    private static android.content.SharedPreferences livePrefs() {
+        return org.telegram.messenger.ApplicationLoader.applicationContext.getSharedPreferences("prive_site_live", Context.MODE_PRIVATE);
+    }
+    public static String originKey(String url) {
+        try { android.net.Uri u = android.net.Uri.parse(url); String h = u.getHost(); if (h == null) return null; h = h.toLowerCase().replaceFirst("^www\\.", ""); return h + (u.getPort() > 0 ? ":" + u.getPort() : ""); } catch (Throwable t) { return null; }
+    }
+    /** {id, href, label, badge} or null when the site offers no Live. */
+    public static org.json.JSONObject liveItem(String siteUrl) {
+        String k = originKey(siteUrl); if (k == null) return null;
+        String v = livePrefs().getString(k, null); if (v == null) return null;
+        try { return new org.json.JSONObject(v); } catch (Throwable t) { return null; }
+    }
+    public static boolean liveAvailable(String siteUrl) { return liveItem(siteUrl) != null; }
+    /** Store the site's Live item (null = the site offers none). Returns true when availability changed. */
+    public static boolean storeLive(String siteUrl, org.json.JSONObject item) {
+        String k = originKey(siteUrl); if (k == null) return false;
+        boolean had = livePrefs().contains(k);
+        if (item == null) livePrefs().edit().remove(k).apply(); else livePrefs().edit().putString(k, item.toString()).apply();
+        return had != (item != null);
+    }
+    /** The absolute live page URL for a site, or null. */
+    public static String liveUrl(String siteUrl) {
+        org.json.JSONObject o = liveItem(siteUrl); if (o == null) return null;
+        String h = o.optString("href", ""); if (h.isEmpty()) return null;
+        try { java.net.URI r = new java.net.URI(siteUrl).resolve(h); String s = r.toString(); return originKey(s) != null && originKey(s).equals(originKey(siteUrl)) ? s : null; } catch (Throwable t) { return null; }
+    }
+
     public int getSelected() { return selected; }
     public void setSelected(int item) { if (selected != item) { selected = item; invalidate(); } }
     public void setBadge(int item, String text) { badges[item] = text; invalidate(); }
 
-    private static int gold(boolean dark) { return dark ? 0xFFF0C060 : 0xFFA87508; }
+    private static int gold(boolean dark) { return PriveTheme.gold(dark); } // Ruby token (t2953u: no hex here)
 
     // Mark 12-08: transparent frosted glass like the iPhone. Android 12+: Telegram's blur3 glass of the page under the dock
-    // (set by MainTabsActivity), tinted fan night #1A140C / day cream ~40% with a ~15% hairline on top. Older Android: a
+    // (set by MainTabsActivity), tinted fan night #110C0D / day cream ~40% with a ~15% hairline on top. Older Android: a
     // translucent tint only. The list scrolls under it.
     private boolean glass;
-    public static final int TINT_NIGHT = 0x661A140C, TINT_DAY = 0x6BF7F5F0;
+    public static final int TINT_NIGHT = 0x66110C0D, TINT_DAY = 0x6BF8F4F4;
     public static final int HAIRLINE_NIGHT = 0x26FFFFFF, HAIRLINE_DAY = 0x26000000;
 
     public static org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider glassProvider(Theme.ResourcesProvider rp) {
@@ -108,7 +152,7 @@ public class PriveDock extends View {
     private int itemAt(float x) {
         float p = pad(), w = (getWidth() - 2 * p) / (float) N;
         int i = (int) ((x - p) / w);
-        return i < 0 || i >= N ? -1 : i;
+        return i < 0 || i >= N ? -1 : order[i];
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -131,17 +175,18 @@ public class PriveDock extends View {
         float rad = (h - 2 * p) / 2f;
         if (!glass) {
             // no blur (Android 11 and older): a translucent fan tint, a hairline on top
-            bg.setColor(dark ? 0xD91A140C : 0xD9F7F5F0);
+            bg.setColor(dark ? 0xD9110C0D : 0xD9F8F4F4);
             bg.setShadowLayer(dp(8), 0, dp(2), dark ? 0x66000000 : 0x26000000);
             canvas.drawRoundRect(r, rad, rad, bg);
             border.setColor(dark ? HAIRLINE_NIGHT : HAIRLINE_DAY);
             canvas.drawRoundRect(r, rad, rad, border);
         }
         float iw = (w - 2 * p) / (float) N;
-        int normal = dark ? 0xFFFFFFFF : 0xFF1C1D22; // Mark 12:31: unselected bright white on the dark bar
-        for (int i = 0; i < N; i++) {
+        int normal = PriveTheme.cMuted(dark); // t2990u-ruby: unselected #B0A0A3 night / #5D4F52 day // Mark 12:31: unselected bright white on the dark bar
+        for (int slot = 0; slot < N; slot++) {
+            final int i = order[slot];
             int color = i == selected ? gold(dark) : normal;
-            float cx = p + iw * i + iw / 2f;
+            float cx = p + iw * slot + iw / 2f;
             float iconCy = p + (h - 2 * p) * 0.40f;
             float alpha = i == pressed ? 0.55f : 1f;
             ip.setColor(color);
@@ -308,7 +353,7 @@ public class PriveDock extends View {
                     Paint gap = new Paint(Paint.ANTI_ALIAS_FLAG);
                     gap.setStyle(Paint.Style.STROKE);
                     gap.setStrokeWidth(2.2f);
-                    gap.setColor(Theme.isCurrentThemeDark() ? 0xFF2A2217 : 0xFFF7F5F0);
+                    gap.setColor(Theme.isCurrentThemeDark() ? 0xFF2A1F22 : 0xFFF8F4F4);
                     c.drawRoundRect(new RectF(1.4f, 3.2f, 16.4f, 14.4f), 5.4f, 5.4f, gap);
                 }
                 c.drawPath(path, ip);
@@ -322,6 +367,16 @@ public class PriveDock extends View {
                 path.moveTo(4.2f, 7.2f); path.cubicTo(6.8f, 6f, 9.3f, 5.5f, 12f, 5.5f); path.cubicTo(14.7f, 5.5f, 17.2f, 6f, 19.8f, 7.2f);
                 path.moveTo(4.2f, 16.8f); path.cubicTo(6.8f, 18f, 9.3f, 18.5f, 12f, 18.5f); path.cubicTo(14.7f, 18.5f, 17.2f, 18f, 19.8f, 16.8f);
                 c.drawPath(path, ip);
+                break;
+            }
+            case LIVE: { // dot.radiowaves.left.and.right: a dot with two arcs on each side
+                ip.setStyle(Paint.Style.FILL);
+                c.drawCircle(12f, 12f, 2.3f, ip);
+                ip.setStyle(Paint.Style.STROKE);
+                c.drawArc(new RectF(6.6f, 6.6f, 17.4f, 17.4f), 140, 80, false, ip);
+                c.drawArc(new RectF(6.6f, 6.6f, 17.4f, 17.4f), -40, 80, false, ip);
+                c.drawArc(new RectF(2.4f, 2.4f, 21.6f, 21.6f), 140, 80, false, ip);
+                c.drawArc(new RectF(2.4f, 2.4f, 21.6f, 21.6f), -40, 80, false, ip);
                 break;
             }
             case ACCOUNT: {

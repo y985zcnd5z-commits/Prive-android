@@ -827,7 +827,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items.add(SettingCell.Factory.of(904, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.settings_power, "Instant notifications", "Allow Prive+ in the background so messages aren't delayed"));
         }
         items.add(SettingCell.Factory.of(908, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.settings_faq, "About Prive+", "Unofficial Telegram client · open source (GPL)"));
-        items.add(SettingCell.Factory.of(912, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.msg_info, "Show welcome again", "The first-launch welcome screens")); // PRIVE t2883u
+        items.add(SettingCell.Factory.of(913, IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom, R.drawable.msg_secret, org.telegram.prive.PriveWelcomeHooks.str(org.telegram.prive.PriveWelcomeStrings.SET_PANIC), org.telegram.prive.PriveWelcomeHooks.panicSummary())); // PRIVE t3004u
+        items.add(SettingCell.Factory.of(914, IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom, R.drawable.settings_sounds, org.telegram.prive.PriveWelcomeHooks.str(org.telegram.prive.PriveWelcomeStrings.DN_TITLE), org.telegram.prive.PriveWelcomeHooks.discreet() ? org.telegram.prive.PriveWelcomeHooks.str(org.telegram.prive.PriveWelcomeStrings.DN_TOGGLE_D) : org.telegram.prive.PriveWelcomeHooks.str(org.telegram.prive.PriveWelcomeStrings.DN_NORMAL))); // PRIVE t3004u
+        items.add(SettingCell.Factory.of(916, IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom, R.drawable.msg_secret, org.telegram.prive.PriveHideStrings.get(org.telegram.prive.PriveHideStrings.TITLE, org.telegram.prive.PriveWelcomeHooks.lang()), org.telegram.prive.PriveHideStrings.get(org.telegram.prive.PriveHideMode.isEnabled() ? org.telegram.prive.PriveHideStrings.ON : org.telegram.prive.PriveHideStrings.OFF, org.telegram.prive.PriveWelcomeHooks.lang()))); // PRIVE t3029u: hide with calculator
+        if (org.telegram.prive.PriveSiteCodeSettings.isAvailable()) { // PRIVE t3007u: fans and creators: the website code
+            items.add(SettingCell.Factory.of(915, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.settings_privacy, "Website code", org.telegram.prive.PriveSiteCodeSettings.status()));
+        }
+        items.add(SettingCell.Factory.of(912, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.msg_info, org.telegram.prive.PriveWelcomeHooks.str(org.telegram.prive.PriveWelcomeStrings.SET_SHOW_AGAIN))); // PRIVE t2883u
         items.add(SettingCell.Factory.of(910, IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom, R.drawable.msg_delete, "Delete Prive+ account", "Removes your Prive+ data · your Telegram account stays"));
         items.add(UItem.asShadow(null));
 
@@ -1057,6 +1063,18 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 break;
             case 904:
                 org.telegram.prive.PriveFirstRun.requestExemption(getParentActivity());
+                break;
+            case 913: // PRIVE t3004u: panic triggers
+                org.telegram.prive.PriveWelcomeHooks.editPanicTriggers(this, this::priveRefresh);
+                break;
+            case 914: // PRIVE t3004u: discreet notifications
+                org.telegram.prive.PriveWelcomeHooks.toggleDiscreet(this::priveRefresh);
+                break;
+            case 915: // PRIVE t3007u: Website code (fans and creators)
+                org.telegram.prive.PriveSiteCodeSettings.open(getParentActivity(), this::priveRefresh);
+                break;
+            case 916: // PRIVE t3029u: hide with calculator (PIN, fingerprint / face unlock backup, turn off)
+                org.telegram.prive.PriveHideUi.openSettingsFrom(this, this::priveRefresh);
                 break;
             case 912: // PRIVE t2883u: show the first-launch welcome flow again
                 org.telegram.prive.PriveWelcomeHooks.showAgain(this);

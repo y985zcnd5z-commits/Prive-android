@@ -64,7 +64,7 @@ public final class PriveUpdatesNotifier {
             if (l.size() > 1) style.setSummaryText(l.size() + " updates");
             NotificationCompat.Builder b = new NotificationCompat.Builder(c, CHANNEL)
                     .setSmallIcon(R.drawable.notification)
-                    .setColor(0xFFC9A86A)
+                    .setColor(0xFFFF7A8A)
                     .setContentTitle(name)
                     .setContentText(line)
                     .setSubText("Website updates")
@@ -81,7 +81,7 @@ public final class PriveUpdatesNotifier {
                 if (lines.size() > 1) {
                     NotificationCompat.InboxStyle sum = new NotificationCompat.InboxStyle();
                     for (Map.Entry<String, List<String>> e : lines.entrySet()) sum.addLine(names.get(e.getKey()) + ": " + e.getValue().get(e.getValue().size() - 1));
-                    nm.notify(SUMMARY_ID, new NotificationCompat.Builder(c, CHANNEL).setSmallIcon(R.drawable.notification).setColor(0xFFC9A86A)
+                    nm.notify(SUMMARY_ID, new NotificationCompat.Builder(c, CHANNEL).setSmallIcon(R.drawable.notification).setColor(0xFFFF7A8A)
                             .setContentTitle("Website updates").setStyle(sum).setGroup(GROUP).setGroupSummary(true).setAutoCancel(true).build());
                 }
             } catch (SecurityException ignore) { /* POST_NOTIFICATIONS not granted */ }

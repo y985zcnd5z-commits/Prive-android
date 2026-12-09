@@ -305,6 +305,7 @@ public class ApplicationLoader extends Application {
         }
 
         // AndroidUtilities must be initialized before FileLog
+        org.telegram.prive.PriveHideMode.install(this); // PRIVE t3029u: the calculator cover goes on every activity while hidden
         final String helloWorld = AndroidUtilities.getHelloWorld();
 
         if (BuildVars.LOGS_ENABLED) {

@@ -1,7 +1,7 @@
 /*
  * Prive+ — unofficial Telegram client. GPL v2 or later.
- * PRIVE t2883u: "Try it" demo of the panic cover for the welcome flow. The real panic feature is not built yet;
- * this only shows the neutral calculator. Demo PIN: 1234 then "=" comes back. Graphite keys, blue-grey operators
+ * PRIVE t2883u / t3004u: guided "Try it now" demo of the panic cover for the welcome flow. The real panic feature is not built yet;
+ * this only shows the neutral calculator. Example PIN 1234, typed alone, comes back; no "=" needed (t3024u). Graphite keys, blue-grey operators
  * (deliberately not the app colours and not a copy of any phone maker's calculator). Plain Android framework only.
  */
 package org.telegram.prive;
@@ -17,17 +17,20 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 final class PrivePanicDemo {
-    private static final int BG = 0xFF22242C, KEY = 0xFF3A3E4A, OP = 0xFF4E5882, EQ = 0xFF808EE2, FG = 0xFFF2F4F8, HINT = 0xFFC8CCD8;
+    static final int BG = 0xFF22242C, KEY = 0xFF3A3E4A, OP = 0xFF4E5882, EQ = 0xFF808EE2, FG = 0xFFF2F4F8, HINT = 0xFFC8CCD8; // t3029u: shared with the real cover (PriveHideCalculator)
+    static final String EXAMPLE_PIN = "1234"; // t3024u: onboarding demo only
     private static final String[][] ROWS = {{"C", "(", ")", "/"}, {"7", "8", "9", "x"}, {"4", "5", "6", "-"}, {"1", "2", "3", "+"}, {"0", ".", "DEL", "="}};
 
     private final Activity a;
-    private final Runnable onExit;
+    private final Runnable onExit, onUnlocked;
+    private final String lang;
     private TextView display;
     private String entry = "";
     private Double acc;
     private String op;
 
-    PrivePanicDemo(Activity a, Runnable onExit) { this.a = a; this.onExit = onExit; }
+    /** onUnlocked = came back with the demo PIN (the guided try is complete); onExit = "Exit demo" (does not count). */
+    PrivePanicDemo(Activity a, String lang, Runnable onUnlocked, Runnable onExit) { this.a = a; this.lang = lang; this.onUnlocked = onUnlocked; this.onExit = onExit; }
 
     private int dp(float v) { return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, a.getResources().getDisplayMetrics()); }
 
@@ -60,12 +63,14 @@ final class PrivePanicDemo {
         col.setClickable(true);
         col.setPadding(dp(16), dp(8), dp(16), dp(8));
         TextView hint = new TextView(a);
-        hint.setText("Demo: type 1234, then \"=\" to come back");
+        hint.setText(PriveWelcomeStrings.get(PriveWelcomeStrings.DEMO_HINT, lang));
+        hint.setTag("Prive.PanicDemo.Hint");
         hint.setTextColor(HINT);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         hint.setGravity(Gravity.CENTER);
         col.addView(hint, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)));
         display = new TextView(a);
+        display.setTag("Prive.PanicDemo.Display");
         display.setText("0");
         display.setTextColor(FG);
         display.setTextSize(TypedValue.COMPLEX_UNIT_SP, 60);
@@ -75,7 +80,8 @@ final class PrivePanicDemo {
         col.addView(display, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.2f));
         grid(col, false);
         TextView exit = new TextView(a);
-        exit.setText("Exit demo");
+        exit.setText(PriveWelcomeStrings.get(PriveWelcomeStrings.DEMO_EXIT, lang));
+        exit.setTag("Prive.PanicDemo.Exit");
         exit.setTextColor(HINT);
         exit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         exit.setGravity(Gravity.CENTER);
@@ -99,7 +105,7 @@ final class PrivePanicDemo {
                 if ("=".equals(k)) b.setTypeface(Typeface.DEFAULT_BOLD);
                 boolean isOp = "C".equals(k) || "/".equals(k) || "x".equals(k) || "-".equals(k) || "+".equals(k) || "DEL".equals(k);
                 b.setBackground(round("=".equals(k) ? EQ : isOp ? OP : KEY, mini ? dp(4) : dp(16)));
-                if (!mini) b.setOnClickListener(v -> key(k));
+                if (!mini) { b.setTag("Prive.PanicDemo.Key." + k); b.setOnClickListener(v -> key(k)); }
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
                 p.setMargins(gap, gap, gap, gap);
                 row.addView(b, p);
@@ -137,8 +143,7 @@ final class PrivePanicDemo {
                 else if (acc == null || !entry.isEmpty()) acc = cur;
                 op = k; entry = ""; display.setText(fmt(acc)); break;
             }
-            case "=":
-                if (acc == null && "1234".equals(entry)) { entry = ""; if (onExit != null) onExit.run(); return; }
+            case "=": // plain calculator "=" (the PIN unlock happens as soon as the PIN is typed)
                 if (acc != null && op != null) { display.setText(fmt(apply(acc, op, val(entry)))); entry = ""; acc = null; op = null; }
                 break;
             case "(": case ")": break; // shown for the look only
@@ -146,6 +151,11 @@ final class PrivePanicDemo {
                 if (".".equals(k) && entry.contains(".")) return;
                 if (entry.length() < 15) entry += k;
                 display.setText(entry);
+                // t3024u: typing the example PIN 1234 alone brings the chats back (no "=" needed)
+                if (acc == null && op == null && EXAMPLE_PIN.equals(entry)) {
+                    entry = "";
+                    if (onUnlocked != null) onUnlocked.run(); else if (onExit != null) onExit.run();
+                }
         }
     }
 }

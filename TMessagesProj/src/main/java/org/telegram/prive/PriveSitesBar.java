@@ -2,7 +2,7 @@
  * Prive+ — unofficial Telegram client. GPL v2 or later.
  * Top of the chat list (DialogsActivity top panel): the iPhone Prive+ filter chips (PriveFilterBar.swift).
  *   [All] [Unread] ( [plane] [globe] only while Telegram chats are shown )
- * Selected = gold #F0C060 fill with dark #1A140C label. Unselected night = white 14% fill, white 10% border, white label;
+ * Selected = gold #FF7A8A fill with dark #110C0D label. Unselected night = white 14% fill, white 10% border, white label;
  * unselected day = white fill, dark 18% border, dark label. 36dp tall capsules, 8dp apart, no surrounding capsule.
  * No stories row (Telegram stories and website status circles are hidden, like iOS when there is nothing to show).
  */
@@ -29,7 +29,7 @@ public class PriveSitesBar extends LinearLayout {
     public interface FilterListener { void onFilter(int filter); }
 
     public static final int FILTER_ALL = PriveChatListHooks.SCOPE_ALL;
-    static final int GOLD = 0xFFF0C060, DARK = 0xFF1A140C;
+    static final int GOLD = 0xFFFF7A8A, DARK = 0xFF110C0D;
 
     private final HorizontalScrollView scroll;
     private final LinearLayout row;
@@ -53,7 +53,7 @@ public class PriveSitesBar extends LinearLayout {
         addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, dp(48)));
         all = add(new Chip(context, "All", 0, PriveChatListHooks.SCOPE_ALL));
         unread = add(new Chip(context, "Unread", 0, PriveChatListHooks.SCOPE_UNREAD));
-        channels = add(new Chip(context, "Channels", 0, PriveChatListHooks.SCOPE_CHANNELS));
+        channels = add(new Chip(context, null, 3, PriveChatListHooks.SCOPE_CHANNELS)); // chip-icons-t3002u: round megaphone circle, like the plane / globe
         plane = add(new Chip(context, null, 1, PriveChatListHooks.SCOPE_TELEGRAM));
         globe = add(new Chip(context, null, 2, PriveChatListHooks.SCOPE_WEBSITE));
         all.setContentDescription("All chats");
@@ -114,7 +114,7 @@ public class PriveSitesBar extends LinearLayout {
     static final class Chip extends android.view.View {
         final int scope;
         private final String text;
-        private final int glyph; // 0 text, 1 plane, 2 globe
+        private final int glyph; // 0 text, 1 plane, 2 globe, 3 megaphone (Channels), 4 robot head (Bots)
         private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG), gp = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
@@ -146,7 +146,7 @@ public class PriveSitesBar extends LinearLayout {
                 canvas.drawRoundRect(r, h / 2, h / 2, fill);
             } else {
                 fill.setColor(dark ? 0x24FFFFFF : 0xFFFFFFFF);
-                stroke.setColor(dark ? 0x1AFFFFFF : 0x2E1A140C);
+                stroke.setColor(dark ? 0x1AFFFFFF : 0x2E110C0D);
                 fg = dark ? 0xFFFFFFFF : DARK;
                 canvas.drawRoundRect(r, h / 2, h / 2, fill);
                 canvas.drawRoundRect(r, h / 2, h / 2, stroke);
@@ -163,6 +163,37 @@ public class PriveSitesBar extends LinearLayout {
             canvas.translate(ox, oy);
             canvas.scale(s, s);
             gp.setColor(fg);
+            if (glyph == 3 || glyph == 4) { // chip-icons-t3002u: option A, filled shapes drawn on a 100 x 100 grid
+                canvas.restore();
+                canvas.save();
+                float s100 = size / 100f;
+                canvas.translate(ox, oy);
+                canvas.scale(s100, s100);
+                gp.setStyle(Paint.Style.FILL);
+                path.reset();
+                if (glyph == 3) { // megaphone: body + handle + one sound arc
+                    path.moveTo(22, 40); path.lineTo(36, 40); path.lineTo(72, 20); path.lineTo(72, 80); path.lineTo(36, 60); path.lineTo(22, 60);
+                    path.arcTo(new RectF(16, 48, 28, 60), 90, 90); path.lineTo(16, 46); path.arcTo(new RectF(16, 40, 28, 52), 180, 90); path.close();
+                    path.moveTo(30, 60); path.lineTo(42, 60); path.lineTo(47, 84); path.arcTo(new RectF(37, 79, 47, 89), 0, 90); path.lineTo(38, 89);
+                    path.quadTo(33, 89, 33, 85); path.close();
+                    canvas.drawPath(path, gp);
+                    gp.setStyle(Paint.Style.STROKE); gp.setStrokeWidth(6f); gp.setStrokeCap(Paint.Cap.ROUND);
+                    path.reset(); path.arcTo(new RectF(42.9f, 28f, 86.9f, 72f), -43f, 86f, true);
+                    canvas.drawPath(path, gp);
+                } else { // robot head: antenna, head, ears; eyes and mouth are real holes (reversed sub-paths, non-zero fill)
+                    path.addRoundRect(new RectF(46, 8, 54, 22), 4, 4, Path.Direction.CW);
+                    path.addCircle(50, 9, 6.5f, Path.Direction.CW);
+                    path.addRoundRect(new RectF(14, 22, 86, 84), 18, 18, Path.Direction.CW);
+                    path.addRoundRect(new RectF(4, 42, 13, 64), 4.5f, 4.5f, Path.Direction.CW);
+                    path.addRoundRect(new RectF(87, 42, 96, 64), 4.5f, 4.5f, Path.Direction.CW);
+                    path.addCircle(36, 50, 8, Path.Direction.CCW);
+                    path.addCircle(64, 50, 8, Path.Direction.CCW);
+                    path.addRoundRect(new RectF(36, 66, 64, 72), 3, 3, Path.Direction.CCW);
+                    canvas.drawPath(path, gp);
+                }
+                canvas.restore();
+                return;
+            }
             if (glyph == 1) { // paper plane (the iOS vector)
                 gp.setStyle(Paint.Style.FILL);
                 path.reset();

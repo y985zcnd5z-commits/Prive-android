@@ -83,6 +83,7 @@ public class PriveSiteBrowserActivity extends Activity {
 
     // ---- dock + auto-hide (iPhone t2862u: scroll / keyboard / sheet / page reasons; handle tap brings it back) ----
     private PriveDock dock;
+    private PriveSiteCodeGate codeGate; // t3007u: the fan's optional website code (lock screen over the page)
     private View dockHandle;
     private boolean hideScroll, hideKeyboard, hideSheet, hidePage, dockShown = true;
     private int insetBottom, imeBottom;
@@ -99,7 +100,7 @@ public class PriveSiteBrowserActivity extends Activity {
         String url = getIntent().getStringExtra("url");
         String name = getIntent().getStringExtra("name");
         final boolean light = !org.telegram.ui.ActionBar.Theme.isCurrentThemeDark(); // follow the app's day / night theme
-        int bg = light ? 0xFFF7F5F0 : 0xFF0A0B12, fg = light ? 0xFF0A0B12 : 0xFFF3EDE2, gold = light ? 0xFFA87508 : 0xFFF0C060;
+        int bg = light ? 0xFFF8F4F4 : 0xFF110C0D, fg = light ? 0xFF110C0D : 0xFFF8F2F3, gold = light ? 0xFFC4193A : 0xFFFF7A8A;
 
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         root = new FrameLayout(this);
@@ -122,7 +123,7 @@ public class PriveSiteBrowserActivity extends Activity {
         favView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         GradientDrawable fbg = new GradientDrawable();
         fbg.setShape(GradientDrawable.OVAL);
-        fbg.setColor(light ? 0xFFFFFFFF : 0xFF10121C);
+        fbg.setColor(light ? 0xFFFFFFFF : 0xFF1C1416);
         favView.setBackground(fbg);
         favView.setClipToOutline(true);
         favView.setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -178,7 +179,7 @@ public class PriveSiteBrowserActivity extends Activity {
         PriveSiteApp.prefetch(url);
         webView.setWebViewClient(new WebViewClient() {
             @Override public void onPageCommitVisible(WebView view, String u) { injectDockScript(); }
-            @Override public void onPageFinished(WebView view, String u) { injectDockScript(); injectRouteScript(); injectAdminChatScript(); probeLive(); }
+            @Override public void onPageFinished(WebView view, String u) { injectDockScript(); injectRouteScript(); injectAdminChatScript(); probeLive(); if (codeGate != null) codeGate.probe(); }
             @Override public void onPageStarted(WebView view, String u, Bitmap f) { hideScroll = false; hideSheet = false; hidePage = false; applyDock(); }
             // t2911u: a domain that does not exist (DNS) -> our own "Website not found" message with Retry, same wording as the iPhone
             @Override public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
@@ -192,6 +193,13 @@ public class PriveSiteBrowserActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
                 String sc = u.getScheme() == null ? "" : u.getScheme().toLowerCase();
+                // t3033: the site asks for the app's own Chats (same contract as the iPhone: a main-frame navigation to a URL with ?prive_open=chats):
+                // switch to the Chats tab and stay on the current page
+                if (request.isForMainFrame() && ("http".equals(sc) || "https".equals(sc)) && "chats".equals(u.getQueryParameter("prive_open"))) {
+                    PriveDebugLog.log("site: prive_open=chats (link) -> native Chats tab");
+                    AndroidUtilities.runOnUIThread(() -> onDockTab(PriveDock.CHATS));
+                    return true;
+                }
                 if (PriveInvite.handle(PriveSiteBrowserActivity.this, u)) return true; // t2914: an invite / connect link opens the native Accept invite screen, never a mini app or a page
                 if (isTelegramLink(u)) { openInPrive(u); return true; } // t.me / telegram.me / tg:// open inside Prive+, never in Telegram or a browser
                 // t2903u: a chat hand-off link to the Prive+ web app (priveconnect.com/web/?wc_site=&wc_ref=&wc_listing=) opens that
@@ -233,7 +241,7 @@ public class PriveSiteBrowserActivity extends Activity {
             dockHandle = new View(this) {
                 final android.graphics.Paint hp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
                 @Override protected void onDraw(android.graphics.Canvas c) {
-                    hp.setColor(light ? 0x660A0B12 : 0x99FFFFFF);
+                    hp.setColor(light ? 0x66110C0D : 0x99FFFFFF);
                     float w = dp(44), h = dp(5), x = (getWidth() - w) / 2f, y = getHeight() - h - dp(8);
                     c.drawRoundRect(x, y, x + w, y + h, h / 2f, h / 2f, hp);
                 }
@@ -250,6 +258,11 @@ public class PriveSiteBrowserActivity extends Activity {
             } catch (Exception ignore) {}
         }
         setContentView(root);
+        // t3007u: fan-only website code. The lock sits over the page area (the top bar and the dock stay usable).
+        codeGate = new PriveSiteCodeGate(this, webView, url, new PriveSiteCodeGate.Host() {
+            @Override public int bottomReserve() { return dock != null ? dp(72) + insetBottom : 0; }
+            @Override public void signOutAndReload(String key) { signOutAfterForgottenCode(key); }
+        });
         if (light && android.os.Build.VERSION.SDK_INT >= 23) getWindow().getDecorView().setSystemUiVisibility(getWindow().getDecorView().getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
 
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
@@ -270,6 +283,7 @@ public class PriveSiteBrowserActivity extends Activity {
             } else {
                 sheet.setPadding(0, 0, 0, Math.max(b.bottom, ime.bottom));
             }
+            if (codeGate != null) codeGate.refreshInsets(); // t3007u
             return WindowInsetsCompat.CONSUMED;
         });
 
@@ -305,6 +319,26 @@ public class PriveSiteBrowserActivity extends Activity {
         // t2953u: opened from the main screen's Live item: the "url" extra stays the site home (Website goes there), the first load is the live page
         final String liveFirst = getIntent().getIntExtra("dock", -1) == PriveDock.LIVE ? PriveDock.liveUrl(url) : null;
         if (liveFirst != null) liveTapAt = android.os.SystemClock.elapsedRealtime();
+        // t2953u-account-route: opened from the main screen's Account item (url carries ?prive_open=account): load the site home, keep the page
+        // invisible, and let routeAccount() send it to the role's account page as soon as the site's nav is known
+        final boolean accountFirst = liveFirst == null && getIntent().getIntExtra("dock", -1) == PriveDock.ACCOUNT && url != null && url.contains("prive_open=account");
+        if (accountFirst) {
+            pendingAccount = true;
+            webView.setAlpha(0f);
+            final String plain = url.replace("?prive_open=account", "").replace("&prive_open=account", "");
+            final long t0 = android.os.SystemClock.elapsedRealtime();
+            Runnable quick = new Runnable() { @Override public void run() {
+                if (isFinishing() || !pendingAccount) return;
+                if (android.os.SystemClock.elapsedRealtime() - t0 > 6000) { // no nav contract on this site: the old account load
+                    pendingAccount = false; PriveDebugLog.log("site: Account: no nav contract after 6 s, loading ?prive_open=account");
+                    if (webView != null) webView.loadUrl(url);
+                    revealPage(400); return;
+                }
+                probeLive(); AndroidUtilities.runOnUIThread(this, 350);
+            } };
+            AndroidUtilities.runOnUIThread(quick, 700);
+            loadSite(plain);
+        } else
         loadSite(liveFirst != null ? liveFirst : url);
 
         // slide up
@@ -377,6 +411,13 @@ public class PriveSiteBrowserActivity extends Activity {
 
     /** JS -> native: {k:"scroll"|"sheet", hidden} from the injected script; {hidden} without k = the page's own request. */
     private final class DockBridge {
+        /** t3033: JS -> native, the site's "open the app's own Chats" (window.PriveDockNative.openChats()); a site detects support with typeof. */
+        @android.webkit.JavascriptInterface
+        public void openChats() {
+            PriveDebugLog.log("site: openChats (bridge) -> native Chats tab");
+            AndroidUtilities.runOnUIThread(() -> onDockTab(PriveDock.CHATS));
+        }
+
         @android.webkit.JavascriptInterface
         public void post(String json) {
             try {
@@ -400,6 +441,7 @@ public class PriveSiteBrowserActivity extends Activity {
             "var it=Array.isArray(p)?p:(p&&p.items)||[];return JSON.stringify(it.map(function(i){return {id:String(i.id||''),icon:String(i.icon||''),href:i.href||'',label:i.label||'',active:!!i.active,badge:i.badge==null?'':String(i.badge)};}));}catch(e){return '';}})()";
 
     private void probeLive() {
+        if (codeGate != null) codeGate.probe(); // t3007u: the signed-in role (fans only are asked about a code)
         if (dock == null || webView == null) return;
         final String site = getIntent().getStringExtra("url");
         webView.evaluateJavascript(LIVE_PROBE_JS, res -> {
@@ -407,24 +449,83 @@ public class PriveSiteBrowserActivity extends Activity {
                 if (res == null || res.length() < 4) return; // no contract on this page: keep the last answer
                 String json = new org.json.JSONTokener(res).nextValue().toString();
                 org.json.JSONArray a = new org.json.JSONArray(json);
-                if (a.length() == 0) return; // signed out / gate: keep the last answer (same as the iPhone)
-                org.json.JSONObject live = null; boolean liveActive = false;
+                if (a.length() == 0) { // signed out / gate: keep the last answer (same as the iPhone)
+                    if (pendingAccount && ++emptyNavAnswers >= 3) { pendingAccount = false; accountItem = null; siteNavReady = true; routeAccount(); } // t2953u: signed out = the site home
+                    return;
+                }
+                org.json.JSONObject live = null, acct = null, staff = null, activeItem = null; boolean liveActive = false;
                 for (int i = 0; i < a.length(); i++) {
                     org.json.JSONObject o = a.getJSONObject(i);
-                    if ("live".equalsIgnoreCase(o.optString("icon")) || "live".equalsIgnoreCase(o.optString("id"))) { live = o; liveActive = o.optBoolean("active"); break; }
+                    String ic = o.optString("icon").toLowerCase(), id = o.optString("id").toLowerCase();
+                    if (live == null && ("live".equals(ic) || "live".equals(id))) { live = o; liveActive = o.optBoolean("active"); }
+                    else if (acct == null && ("person".equals(ic) || "person.crop.circle".equals(ic) || "account".equals(id))) acct = o;
+                    else if (staff == null && ("shield".equals(ic) || "admin".equals(id))) staff = o;
+                    if (o.optBoolean("active")) activeItem = o;
                 }
+                // t2953u-account-route: the site's own account item (else its staff / admin item), as on the iPhone
+                siteNavReady = true;
+                accountItem = acct != null ? acct : staff;
+                if (pendingAccount) { pendingAccount = false; routeAccount(); }
                 if (PriveDock.storeLive(site, live)) PriveDebugLog.log("site: live " + (live != null ? "available" : "not offered"));
                 dock.setLiveAvailable(live != null);
                 String b = live == null ? null : live.optString("badge", "");
                 dock.setBadge(PriveDock.LIVE, b == null || b.isEmpty() || "0".equals(b) ? null : (b.length() > 4 ? b.substring(0, 4) : b));
                 if (live != null && liveActive && dock.getSelected() == PriveDock.WEBSITE) dock.setSelected(PriveDock.LIVE);
                 else if (live != null && !liveActive && dock.getSelected() == PriveDock.LIVE && liveTapAt + 2500 < android.os.SystemClock.elapsedRealtime()) dock.setSelected(PriveDock.WEBSITE);
+                if (activeItem != null && liveTapAt + 2500 < android.os.SystemClock.elapsedRealtime()) { // the lit item follows the site's own route
+                    String ic = activeItem.optString("icon").toLowerCase(), id = activeItem.optString("id").toLowerCase();
+                    if (activeItem == acct || activeItem == staff) dock.setSelected(PriveDock.ACCOUNT);
+                    else if (activeItem != live && ("globe".equals(ic) || "house".equals(ic) || "gallery".equals(ic) || "home".equals(id))) dock.setSelected(PriveDock.WEBSITE);
+                }
             } catch (Throwable ignore) {}
         });
     }
     private long liveTapAt;
 
+    // t2953u-account-route (Mark): Account opens the website's account page for the signed-in role (fan account / creator Studio / admin
+    // panel) = the site's own account (else staff) nav item, through PriveNav.go, with its href as the fallback. No such item (signed out) =
+    // the site home. From the main screen the page loads at the site home, stays invisible until its nav is known, then goes there
+    // (no home-page flash). A site without the nav contract keeps the old "?prive_open=account" load after 6 s.
+    private volatile boolean siteNavReady, pendingAccount;
+    private int emptyNavAnswers;
+    private org.json.JSONObject accountItem;
+
+    private void goSiteItem(final String id, final String href) {
+        if (webView == null) return;
+        webView.evaluateJavascript("(function(){try{var n=window.PriveNav;if(n&&typeof n.go==='function')return n.go(" + org.json.JSONObject.quote(id) + ")===false?'no':'ok';}catch(e){return 'err';}return 'none';})()", res -> {
+            if (res != null && res.contains("ok")) return;
+            String base = webView == null ? null : webView.getUrl();
+            if (href != null && !href.isEmpty() && base != null && webView != null) {
+                try { webView.loadUrl(new java.net.URI(base).resolve(href).toString()); } catch (Throwable ignore) {}
+            }
+        });
+    }
+
+    private void routeAccount() {
+        final org.json.JSONObject it = accountItem;
+        dock.setSelected(it != null ? PriveDock.ACCOUNT : PriveDock.WEBSITE);
+        liveTapAt = android.os.SystemClock.elapsedRealtime();
+        if (it != null) {
+            PriveDebugLog.log("site: Account -> site item " + it.optString("id"));
+            goSiteItem(it.optString("id"), it.optString("href", ""));
+        } else {
+            PriveDebugLog.log("site: Account: the site offers no account item (signed out), site home");
+        }
+        revealPage(it != null ? 260 : 0);
+    }
+
+    private void revealPage(long delay) {
+        if (webView == null || webView.getAlpha() >= 1f) return;
+        AndroidUtilities.runOnUIThread(() -> { if (webView != null) webView.animate().alpha(1f).setDuration(120).start(); }, delay);
+    }
+
     private void onDockTab(int item) {
+        if (item == PriveDock.ACCOUNT && siteNavReady && webView != null) {
+            hideScroll = false; hidePage = false; applyDock();
+            getIntent().putExtra("dock", item);
+            routeAccount();
+            return;
+        }
         if (item == PriveDock.LIVE) {
             final String site = getIntent().getStringExtra("url");
             org.json.JSONObject li = PriveDock.liveItem(site);
@@ -518,7 +619,7 @@ public class PriveSiteBrowserActivity extends Activity {
         v.setImageResource(res);
         v.setColorFilter(color);
         v.setScaleType(ImageView.ScaleType.CENTER);
-        v.setBackground(org.telegram.ui.ActionBar.Theme.createSelectorDrawable(0x22C9A86A, 1));
+        v.setBackground(org.telegram.ui.ActionBar.Theme.createSelectorDrawable(0x22FF7A8A, 1));
         v.setContentDescription(desc);
         if (l != null) v.setOnClickListener(l);
         return v;
@@ -532,6 +633,7 @@ public class PriveSiteBrowserActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (liveProbe != null) AndroidUtilities.cancelRunOnUIThread(liveProbe); // t2953u
+        if (codeGate != null) codeGate.stop(); // t3007u
         if (websiteTabRef != null && websiteTabRef.get() == this) websiteTabRef = null;
         if (webView != null) { webView.destroy(); webView = null; }
         super.onDestroy();
@@ -571,6 +673,20 @@ public class PriveSiteBrowserActivity extends Activity {
      *  address). When the server says 403 not_previously_signed_in the page opens signed out and ONE question is shown (see below). */
     private void loadSite(String target) {
         if (webView == null || target == null) return;
+        if (getIntent().getIntExtra("dock", -1) >= 0 && PriveSiteCode.isSilentSignInHeld(PriveSiteCode.key(target))) {
+            // t3007u: after "Forgot code" the page opens signed out; the fan signs in again with one tap on the question
+            final int g = ++loadGen;
+            doneGen = g;
+            hideSignInOffer();
+            webView.loadUrl(target);
+            offerShownGen = g;
+            offerUrl = target;
+            offerTitle.setText("Sign in to " + hostOf(target).toLowerCase(java.util.Locale.ROOT) + "?");
+            offerCard.setAlpha(0f);
+            offerCard.setVisibility(View.VISIBLE);
+            offerCard.animate().alpha(1f).setDuration(200).start();
+            return;
+        }
         if (getIntent().getIntExtra("dock", -1) < 0 || !target.startsWith("https://")) { webView.loadUrl(target); return; }
         final int gen = ++loadGen;
         hideSignInOffer();
@@ -592,6 +708,37 @@ public class PriveSiteBrowserActivity extends Activity {
         if (s != null) PriveDebugLog.log("site: sign-in answer code=" + (s.url != null) + " firstSignInNeeded=" + s.firstSignInNeeded);
         webView.loadUrl(s != null && s.url != null ? s.url : target);
         if (s != null && s.firstSignInNeeded) queueSignInOffer(target, gen);
+    }
+
+    /** t3007u: "Forgot code": the website's cookies and storage are removed in Prive+; the page reloads signed out and the silent
+     *  sign-in waits for the fan's tap on the sign-in question (see loadSite). */
+    private void signOutAfterForgottenCode(String key) {
+        if (webView == null) return;
+        try {
+            android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+            String site = getIntent().getStringExtra("url");
+            int n = 0;
+            for (String u : new String[]{site, "https://" + key + "/", "https://www." + key + "/", "http://" + key + "/"}) {
+                String ck = u == null ? null : cm.getCookie(u);
+                if (ck == null) continue;
+                for (String part : ck.split(";")) {
+                    String name = part.trim();
+                    int eq = name.indexOf('=');
+                    if (eq > 0) name = name.substring(0, eq);
+                    if (name.isEmpty()) continue;
+                    cm.setCookie(u, name + "=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/");
+                    cm.setCookie(u, name + "=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; Domain=" + key);
+                    cm.setCookie(u, name + "=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; Domain=." + key);
+                    n++;
+                }
+            }
+            cm.flush();
+            android.webkit.WebStorage.getInstance().deleteAllData();
+            PriveDebugLog.log("sitecode: website cookies cleared (" + n + "), reloading signed out");
+        } catch (Throwable t) {
+            PriveDebugLog.log("sitecode: clearing the website data failed: " + t.getClass().getSimpleName());
+        }
+        loadSite(getIntent().getStringExtra("url"));
     }
 
     private void queueSignInOffer(String target, int gen) {
@@ -648,7 +795,7 @@ public class PriveSiteBrowserActivity extends Activity {
         yes.setText("Sign in");
         yes.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         yes.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 15);
-        yes.setTextColor(0xFF0A0B12);
+        yes.setTextColor(0xFF110C0D);
         yes.setGravity(Gravity.CENTER);
         yes.setPadding(dp(22), dp(8), dp(22), dp(8));
         GradientDrawable yg = new GradientDrawable();
@@ -660,6 +807,7 @@ public class PriveSiteBrowserActivity extends Activity {
             hideSignInOffer();
             if (target == null || webView == null) return;
             offerPrefs().edit().putLong("o:" + hostOf(target).toLowerCase(java.util.Locale.ROOT), System.currentTimeMillis()).apply();
+            PriveSiteCode.releaseSilentSignIn(PriveSiteCode.key(target)); // t3007u
             final int gen = ++loadGen;
             doneGen = gen - 1;
             Utilities.globalQueue.postRunnable(() -> {
@@ -694,7 +842,7 @@ public class PriveSiteBrowserActivity extends Activity {
         retry.setText("Retry");
         retry.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         retry.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 16);
-        retry.setTextColor(0xFF0A0B12);
+        retry.setTextColor(0xFF110C0D);
         retry.setGravity(Gravity.CENTER);
         retry.setPadding(dp(30), dp(10), dp(30), dp(10));
         GradientDrawable g = new GradientDrawable();
@@ -739,8 +887,14 @@ public class PriveSiteBrowserActivity extends Activity {
         if (notFoundView != null) notFoundView.setVisibility(View.GONE);
     }
 
+    @Override protected void onPause() {
+        super.onPause();
+        if (codeGate != null) codeGate.onPause(); // t3007u: Recents shows no page
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        if (codeGate != null) codeGate.onResume(); // t3007u
         // t2911u: back from Website Connect (the wrong website may have been unfollowed): load this tab's website again
         if (notFoundView != null && notFoundView.getVisibility() == View.VISIBLE && retryUrl != null) {
             String first = firstConfiguredSite();

@@ -454,6 +454,9 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             Theme.ThemeInfo t = currentType == ThemeActivity.THEME_TYPE_NIGHT ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
+            if (currentType == ThemeActivity.THEME_TYPE_NIGHT || currentType == ThemeActivity.THEME_TYPE_THEMES_BROWSER) {
+                t = Theme.getActiveTheme(); // PRIVE t3021u: check follows the theme on screen
+            }
             button.setChecked(themeInfo == t, false);
             if (themeInfo != null && themeInfo.info != null && !themeInfo.themeLoaded) {
                 String name = FileLoader.getAttachFileName(themeInfo.info.document);
@@ -468,6 +471,10 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
 
         public void updateCurrentThemeCheck() {
             Theme.ThemeInfo t = currentType == ThemeActivity.THEME_TYPE_NIGHT ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
+            if (currentType == ThemeActivity.THEME_TYPE_NIGHT || currentType == ThemeActivity.THEME_TYPE_THEMES_BROWSER) {
+                // PRIVE t3021u: the check follows the theme on screen (Prive+ Day while Day, Prive+ Night while Night)
+                t = Theme.getActiveTheme();
+            }
             button.setChecked(themeInfo == t, true);
         }
 
@@ -495,6 +502,13 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
             inColor = Theme.changeColorAccent(themeInfo, accentColor, themeInfo.getPreviewInColor());
             outColor = Theme.changeColorAccent(themeInfo, myAccentColor, themeInfo.getPreviewOutColor());
             backColor = Theme.changeColorAccent(themeInfo, backAccent, themeInfo.getPreviewBackgroundColor());
+            // PRIVE t3021u: built-in Day / Night tiles preview the Prive+ Ruby chat look (Ruby tokens), not Telegram's blue bubbles.
+            if (themeInfo.info == null && themeInfo.pathToFile == null && ("Day".equals(themeInfo.name) || "Night".equals(themeInfo.name))) {
+                boolean dark = "Night".equals(themeInfo.name);
+                backColor = org.telegram.prive.PriveTheme.previewChatBackground(dark);
+                inColor = org.telegram.prive.PriveTheme.previewIncomingBubble(dark);
+                outColor = org.telegram.prive.PriveTheme.previewOutgoingBubble(dark);
+            }
             checkColor = outColor;
             accentId = themeInfo.currentAccentId;
 
@@ -744,15 +758,50 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
             }
         }
 
-        SharedPreferences.Editor editor = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit();
-        editor.putString(currentType == ThemeActivity.THEME_TYPE_NIGHT || themeInfo.isDark() ? "lastDarkTheme" : "lastDayTheme", themeInfo.getKey());
-        editor.commit();
+        // PRIVE t3021u: on the Night theme screen the lastDayTheme / lastDarkTheme prefs are written below (Day -> lastDayTheme).
+        if (currentType != ThemeActivity.THEME_TYPE_NIGHT) {
+            SharedPreferences.Editor editor = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit();
+            editor.putString(currentType == ThemeActivity.THEME_TYPE_NIGHT || themeInfo.isDark() ? "lastDarkTheme" : "lastDayTheme", themeInfo.getKey());
+            editor.commit();
+        }
 
+        // PRIVE t3021u (decision 02:30): on the Night theme screen the list is Prive+ Day / Prive+ Night.
+        //  - Night slot is always Prive+ Night.
+        //  - Tapping Day or Night switches to that theme right away.
+        //  - If the tapped look differs from the screen (automatic switching is overriding it): turn auto-night to Disabled
+        //    and set the manual (day slot) theme to the tapped look (Day or Night).
+        //    Choosing System / Scheduled / Automatic again re-enables switching between Prive+ Day and Night
+        //    (a dark day slot is mapped back to Prive+ Day while automatic switching is on, see priveNormalizeDayNightSlots).
         if (currentType == ThemeActivity.THEME_TYPE_NIGHT) {
-            if (themeInfo == Theme.getCurrentNightTheme()) {
-                return;
+            Theme.ThemeInfo priveNight = Theme.getTheme("Night");
+            Theme.ThemeInfo priveDay = Theme.getTheme("Day");
+            boolean wantsNight = themeInfo.isDark();
+            Theme.ThemeInfo active = Theme.getActiveTheme();
+            boolean nightNow = active != null && active.isDark();
+            SharedPreferences.Editor editor = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit();
+            if (priveNight != null) {
+                editor.putString("lastDarkTheme", priveNight.getKey());
+                if (Theme.getCurrentNightTheme() != priveNight) {
+                    Theme.setCurrentNightTheme(priveNight);
+                }
             }
-            Theme.setCurrentNightTheme(themeInfo);
+            if (wantsNight != nightNow) {
+                Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE;
+                Theme.saveAutoNightThemeConfig();
+                Theme.ThemeInfo manual = wantsNight ? priveNight : priveDay;
+                if (manual == null) {
+                    manual = themeInfo;
+                }
+                editor.putString("lastDayTheme", manual.getKey());
+                editor.commit();
+                Theme.priveSetManualTheme(manual);
+            } else {
+                // already showing the tapped look: leave both slots and the auto-night type as they are
+                editor.commit();
+            }
+            updateRows();
+            refreshChecks();
+            return;
         } else {
             if (themeInfo == Theme.getCurrentTheme()) {
                 return;
@@ -900,5 +949,14 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
 
     protected void updateRows() {
 
+    }
+
+    private void refreshChecks() {
+        for (int a = 0; a < getChildCount(); a++) {
+            View child = getChildAt(a);
+            if (child instanceof InnerThemeView) {
+                ((InnerThemeView) child).updateCurrentThemeCheck();
+            }
+        }
     }
 }

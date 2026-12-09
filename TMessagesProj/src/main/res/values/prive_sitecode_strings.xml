@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- t3007u: fan website code. Add values-xx/prive_sitecode_strings.xml to translate. -->
+    <string name="prive_sitecode_question_title" formatted="false">Protect this website with a code?</string>
+    <string name="prive_sitecode_question_body" formatted="false">Open this website with a code on your later visits. Your code stays on this phone.\nYou can change this any time in Settings.</string>
+    <string name="prive_sitecode_use_code" formatted="false">Use a code</string>
+    <string name="prive_sitecode_no_code" formatted="false">Not now, open directly</string>
+    <string name="prive_sitecode_cancel" formatted="false">Cancel</string>
+    <string name="prive_sitecode_continue" formatted="false">Continue</string>
+    <string name="prive_sitecode_back" formatted="false">Back</string>
+    <string name="prive_sitecode_set_code" formatted="false">Set code</string>
+    <string name="prive_sitecode_done" formatted="false">Done</string>
+    <string name="prive_sitecode_choose_title" formatted="false">Choose a code</string>
+    <string name="prive_sitecode_choose_subtitle" formatted="false">%1$d to %2$d digits</string>
+    <string name="prive_sitecode_again_title" formatted="false">Enter it again</string>
+    <string name="prive_sitecode_again_subtitle" formatted="false">Confirm your code</string>
+    <string name="prive_sitecode_mismatch" formatted="false">The codes do not match. Try again.</string>
+    <string name="prive_sitecode_enter_current" formatted="false">Enter your code</string>
+    <string name="prive_sitecode_current_subtitle" formatted="false">Enter your current code first</string>
+    <string name="prive_sitecode_enter_to_turn_off" formatted="false">Enter your code to turn it off</string>
+    <string name="prive_sitecode_lock_title" formatted="false">Enter your code</string>
+    <string name="prive_sitecode_lock_subtitle" formatted="false">This website is locked</string>
+    <string name="prive_sitecode_wrong" formatted="false">Wrong code</string>
+    <string name="prive_sitecode_wrong_left" formatted="false">Wrong code. %d tries left</string>
+    <string name="prive_sitecode_too_many" formatted="false">Too many wrong tries</string>
+    <string name="prive_sitecode_try_again_in" formatted="false">Too many wrong tries. Try again in %d s</string>
+    <string name="prive_sitecode_forgot" formatted="false">Forgot code</string>
+    <string name="prive_sitecode_forgot_title" formatted="false">Forgot your code?</string>
+    <string name="prive_sitecode_forgot_body" formatted="false">You will be signed out of this website in Prive+ and the code is removed. Then you can sign in again.</string>
+    <string name="prive_sitecode_forgot_confirm" formatted="false">Sign out and remove code</string>
+    <string name="prive_sitecode_forgot_reason" formatted="false">Confirm it is you to remove the code</string>
+    <string name="prive_sitecode_bio_name" formatted="false">Face ID / fingerprint</string>
+    <string name="prive_sitecode_bio_title" formatted="false">Use %s too?</string>
+    <string name="prive_sitecode_bio_body" formatted="false">Unlock this website with %s. You can still use your code.</string>
+    <string name="prive_sitecode_bio_use" formatted="false">Use %s</string>
+    <string name="prive_sitecode_code_only" formatted="false">Code only</string>
+    <string name="prive_sitecode_bio_reason" formatted="false">Unlock this website</string>
+    <string name="prive_sitecode_bio_reason_enable" formatted="false">Turn on unlock for this website</string>
+    <string name="prive_sitecode_settings_row" formatted="false">Website code</string>
+    <string name="prive_sitecode_settings_body" formatted="false">Locks this website when you open the tab.</string>
+    <string name="prive_sitecode_code_lock" formatted="false">Code lock</string>
+    <string name="prive_sitecode_change_code" formatted="false">Change code</string>
+    <string name="prive_sitecode_use_bio" formatted="false">Use Face ID / fingerprint</string>
+</resources>

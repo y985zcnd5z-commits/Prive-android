@@ -50,9 +50,9 @@ public final class PriveTermsGate {
     public static void run(Activity activity, Runnable onContinue, Runnable onCancel) {
         if (accepted() || activity == null) { onContinue.run(); return; }
         final boolean dark = PriveBrand.isDark();
-        final int bg = dark ? 0xFF0A0B12 : 0xFFFFFFFF;
-        final int fg = dark ? 0xFFF3EDE2 : 0xFF0A0B12;
-        final int muted = dark ? 0xFFA89F90 : 0xFF5B6475;
+        final int bg = dark ? 0xFF110C0D : 0xFFFFFFFF;
+        final int fg = dark ? 0xFFF8F2F3 : 0xFF110C0D;
+        final int muted = dark ? 0xFFB0A0A3 : 0xFF5D4F52;
         final int gold = PriveBrand.gold();
 
         Dialog d = new Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
@@ -112,7 +112,7 @@ public final class PriveTermsGate {
         note.setPadding(dp(16), dp(14), dp(16), dp(14));
         GradientDrawable nb = new GradientDrawable();
         nb.setCornerRadius(dp(14));
-        nb.setColor(dark ? 0xFF15161F : 0xFFF4F1EA);
+        nb.setColor(dark ? 0xFF1C1416 : 0xFFF6F0F1);
         nb.setStroke(1, (gold & 0x00FFFFFF) | 0x55000000);
         note.setBackground(nb);
         col.addView(note, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 22, 0, 0));

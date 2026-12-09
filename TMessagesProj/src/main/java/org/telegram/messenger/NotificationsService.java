@@ -52,7 +52,7 @@ public class NotificationsService extends Service {
             Intent open = new Intent(this, org.telegram.ui.LaunchActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             Notification n = new NotificationCompat.Builder(this, KEEPALIVE_CHANNEL)
                     .setSmallIcon(R.drawable.notification)
-                    .setColor(0xFFC9A86A)
+                    .setColor(0xFFFF7A8A)
                     .setContentTitle("Prive+ is connected")
                     .setContentText("Messages arrive instantly")
                     .setPriority(NotificationCompat.PRIORITY_MIN)

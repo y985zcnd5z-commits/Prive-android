@@ -213,7 +213,7 @@ public final class PriveWcNotifier {
                 int id = SUMMARY_ID + 1 + (conv.hashCode() & 0xFFFF);
                 NotificationCompat.Builder b = new NotificationCompat.Builder(c, CHANNEL)
                         .setSmallIcon(R.drawable.notification)
-                        .setColor(0xFFC9A86A)
+                        .setColor(0xFFFF7A8A)
                         .setStyle(style)
                         .setGroup(GROUP)
                         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -230,7 +230,7 @@ public final class PriveWcNotifier {
             if (total > 0) {
                 NotificationCompat.Builder s = new NotificationCompat.Builder(c, CHANNEL)
                         .setSmallIcon(R.drawable.notification)
-                        .setColor(0xFFC9A86A)
+                        .setColor(0xFFFF7A8A)
                         .setContentTitle("Website Connect")
                         .setContentText(total + " new message" + (total == 1 ? "" : "s"))
                         .setGroup(GROUP).setGroupSummary(true).setAutoCancel(true)

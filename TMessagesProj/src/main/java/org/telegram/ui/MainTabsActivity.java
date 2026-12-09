@@ -332,6 +332,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         checkUnreadCount(true);
         priveUpdateDockBadge();
         if (priveDock != null) priveDock.refreshAvatar(false);
+        priveUpdateLive();
         final int pending = org.telegram.prive.PriveSiteBrowserActivity.pendingMainTab;
         if (pending >= 0) { // a dock item picked on the Website / Account page
             org.telegram.prive.PriveSiteBrowserActivity.pendingMainTab = -1;
@@ -1289,6 +1290,17 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         priveDock.setBadge(org.telegram.prive.PriveDock.CHATS, n > 0 ? (n > 99 ? "99+" : String.valueOf(n)) : null);
     }
 
+    /** t2953u: Live is in the bar only while the first website offers it (remembered from its nav answer, see PriveDock.liveItem). */
+    private void priveUpdateLive() {
+        if (priveDock == null) return;
+        String url = null;
+        try { org.json.JSONArray a = org.telegram.prive.PriveConfig.sites(); if (a != null && a.length() > 0) url = a.optJSONObject(0).optString("url", null); } catch (Throwable ignore) {}
+        org.json.JSONObject li = url == null ? null : org.telegram.prive.PriveDock.liveItem(url);
+        priveDock.setLiveAvailable(li != null);
+        String b = li == null ? "" : li.optString("badge", "");
+        priveDock.setBadge(org.telegram.prive.PriveDock.LIVE, b.isEmpty() || "0".equals(b) ? null : b);
+    }
+
     private void onPriveDock(int item) {
         final android.content.Context ctx = getParentActivity();
         if (ctx == null || viewPager == null) return;
@@ -1308,6 +1320,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 return;
             }
             case org.telegram.prive.PriveDock.WEBSITE:
+            case org.telegram.prive.PriveDock.LIVE: // t2953u: the site's live page (its remembered Live item), the website opens on it
             case org.telegram.prive.PriveDock.ACCOUNT: {
                 org.json.JSONObject site = null;
                 try { org.json.JSONArray a = org.telegram.prive.PriveConfig.sites(); if (a != null && a.length() > 0) site = a.optJSONObject(0); } catch (Throwable ignore) {}

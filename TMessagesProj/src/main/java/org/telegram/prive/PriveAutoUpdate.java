@@ -331,7 +331,7 @@ public final class PriveAutoUpdate {
         b.setTag(TAG_BANNER);
         b.setOrientation(LinearLayout.HORIZONTAL);
         b.setGravity(Gravity.CENTER_VERTICAL);
-        b.setBackground(PriveNativeUi.round(PriveNativeUi.dark() ? 0xF22A2217 : 0xF7FFFFFF, 22));
+        b.setBackground(PriveNativeUi.round(PriveNativeUi.dark() ? 0xF22A1F22 : 0xF7FFFFFF, 22));
         b.setElevation(AndroidUtilities.dp(6));
         b.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(4), 0);
         View dot = new View(a);

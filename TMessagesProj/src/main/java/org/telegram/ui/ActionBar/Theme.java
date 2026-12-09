@@ -4091,6 +4091,7 @@ public class Theme {
             preferences.edit().remove("overrideThemeWallpaper").remove("selectedBackground2").commit();
         }
 
+        priveNormalizeDayNightSlots(); // PRIVE t3021u: day slot = Prive+ Day, night slot = Prive+ Night
         int switchToTheme = needSwitchToTheme();
         if (switchToTheme == 2) {
             applyingTheme = currentNightTheme;
@@ -6212,6 +6213,64 @@ public class Theme {
         return currentNightTheme;
     }
 
+    /** PRIVE t3021u (decision 02:30): manual choice on the Night theme screen: the day slot becomes the chosen Day / Night
+     *  theme and it is applied right away (auto-night has already been set to Disabled by the caller). */
+    public static void priveSetManualTheme(ThemeInfo themeInfo) {
+        if (themeInfo == null) {
+            return;
+        }
+        currentDayTheme = themeInfo;
+        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
+        preferences.edit().putString("theme", currentDayTheme.getKey()).apply();
+        isInNigthMode = false;
+        if (currentTheme != themeInfo) {
+            switchThemeWithReveal(themeInfo, false, -1, null);
+        }
+    }
+
+    /** PRIVE t3021u: set the day slot (used when auto-night is not showing Night) without changing the theme on screen if Night is showing. */
+    public static void priveSetDayTheme(ThemeInfo themeInfo) {
+        if (themeInfo == null) {
+            return;
+        }
+        boolean nightShowing = isInNigthMode;
+        currentDayTheme = themeInfo;
+        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
+        preferences.edit().putString("theme", currentDayTheme.getKey()).apply();
+        if (!nightShowing && currentTheme != themeInfo && selectedAutoNightType == AUTO_NIGHT_TYPE_NONE) {
+            applyTheme(themeInfo, true, false, false);
+        } else if (!nightShowing && currentTheme != themeInfo) {
+            checkAutoNightThemeConditions(true);
+        }
+    }
+
+    /**
+     * PRIVE t3021u (Mark: "Should be day and night"): automatic switching only toggles between Prive+ Day and Prive+ Night (Ruby).
+     * Night slot: always the built-in "Night". Day slot: while automatic switching is on, a stored dark theme (Dark / Night) or
+     * Classic becomes "Day"; with automatic switching off the manual choice is kept, except Dark / Classic which map to Night / Day.
+     */
+    public static void priveNormalizeDayNightSlots() {
+        ThemeInfo day = themesDict.get("Day");
+        ThemeInfo night = themesDict.get("Night");
+        if (day == null || night == null) {
+            return;
+        }
+        boolean autoOn = selectedAutoNightType != AUTO_NIGHT_TYPE_NONE;
+        if (currentNightTheme == null || currentNightTheme != night && currentNightTheme.pathToFile == null && currentNightTheme.info == null) {
+            currentNightTheme = night;
+        }
+        if (currentDayTheme != null && currentDayTheme.pathToFile == null && currentDayTheme.info == null) {
+            String n = currentDayTheme.name;
+            if ("Blue".equals(n) || "Arctic Blue".equals(n)) {
+                currentDayTheme = day;
+            } else if (("Dark Blue".equals(n) || "Night".equals(n)) && autoOn) {
+                currentDayTheme = day;
+            } else if ("Dark Blue".equals(n)) {
+                currentDayTheme = night;
+            }
+        }
+    }
+
     public static boolean isCurrentThemeNight() {
         return currentTheme == currentNightTheme;
     }
@@ -6439,7 +6498,9 @@ public class Theme {
         } else {
             ThemeInfo dayTheme = currentDayTheme;
             if (dayTheme != null && dayTheme.isDark() && selectedAutoNightType != AUTO_NIGHT_TYPE_NONE && defaultTheme != null) {
-                dayTheme = defaultTheme;
+                // PRIVE t3021u: fall back to the Prive+ Day theme (was Telegram Classic "Blue")
+                ThemeInfo priveDay = themesDict.get("Day");
+                dayTheme = priveDay != null ? priveDay : defaultTheme;
             }
             if (currentTheme != dayTheme && (currentTheme == null || dayTheme != null && currentTheme.isDark() != dayTheme.isDark())) {
                 isInNigthMode = false;

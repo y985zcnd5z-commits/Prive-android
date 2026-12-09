@@ -1,7 +1,7 @@
 /*
  * Prive+ — unofficial Telegram client. GPL v2 or later.
  * Basic day/night Prive+ accent (phase 1): Telegram blue accents become Prive gold
- * (day #A87508, night #F0C060) with dark #0A0B12 text on gold fills. Chat bubbles/pink roles: phase 2.
+ * (day #C4193A, night #FF7A8A) with dark #110C0D text on gold fills. Chat bubbles/pink roles: phase 2.
  */
 package org.telegram.prive;
 
@@ -15,10 +15,16 @@ public final class PriveTheme {
     public static volatile boolean enabled = true;
     private static SparseIntArray day, night;
 
+    /** Ruby tokens (single source). t2953u: the dock (chats + website-page bar) reads these, no hex of its own. */
+    public static final int MUTED_NIGHT = 0xFFB0A0A3, MUTED_DAY = 0xFF5D4F52;
+    public static int gold(boolean dark) { return dark ? PriveBrand.GOLD_NIGHT : PriveBrand.GOLD_DAY; }
+    public static int onGold(boolean dark) { return dark ? PriveBrand.GOLD_TEXT : android.graphics.Color.WHITE; }
+    public static int cMuted(boolean dark) { return dark ? MUTED_NIGHT : MUTED_DAY; }
+
     private static SparseIntArray build(boolean dark) {
-        final int gold = dark ? PriveBrand.GOLD_NIGHT : PriveBrand.GOLD_DAY;
-        final int goldPressed = dark ? 0xFFD9A944 : 0xFF8E6205;
-        final int onGold = PriveBrand.GOLD_TEXT;
+        final int gold = gold(dark);
+        final int goldPressed = dark ? 0xFFE8606F : 0xFFA3122F;
+        final int onGold = dark ? PriveBrand.GOLD_TEXT : 0xFFFFFFFF; // t2990u-ruby: white on the day ruby #C4193A
         SparseIntArray m = new SparseIntArray();
         int[] fills = {Theme.key_featuredStickers_addButton, Theme.key_featuredStickers_addButton2, Theme.key_chats_actionBackground,
                 Theme.key_switchTrackChecked, Theme.key_checkbox, Theme.key_radioBackgroundChecked, Theme.key_dialogTopBackground,
@@ -42,12 +48,12 @@ public final class PriveTheme {
                 Theme.key_dialogRoundCheckBoxCheck, Theme.key_chats_unreadCounterText};
         for (int k : onGoldKeys) m.put(k, onGold);
         // iPhone Prive+ palette (PrivePalette.swift): noir night / warm day backgrounds, text, secondary text, borders
-        final int bg = dark ? 0xFF0A0B12 : 0xFFF7F5F0;
-        final int bg2 = dark ? 0xFF10121C : 0xFFFFFFFF;
-        final int section = dark ? 0xFF05060A : 0xFFEEEBE4;
-        final int text = dark ? 0xFFF3EDE2 : 0xFF0A0B12;
-        final int secondary = dark ? 0x8CF3EDE2 : 0x8C0A0B12;
-        final int border = dark ? 0x38F0C060 : 0xFFE6E1D6;
+        final int bg = dark ? 0xFF110C0D : 0xFFF8F4F4;
+        final int bg2 = dark ? 0xFF1C1416 : 0xFFFFFFFF;
+        final int section = dark ? 0xFF0B0708 : 0xFFEFE8E9;
+        final int text = dark ? 0xFFF8F2F3 : 0xFF110C0D;
+        final int secondary = dark ? 0x8CF8F2F3 : 0x8C110C0D;
+        final int border = dark ? 0x38FF7A8A : 0xFFEBDFE1;
         int[] bgs = {Theme.key_windowBackgroundWhite, Theme.key_actionBarDefault, Theme.key_chats_pinnedOverlay};
         for (int k : bgs) m.put(k, bg);
         m.put(Theme.key_windowBackgroundGray, section);
@@ -60,24 +66,24 @@ public final class PriveTheme {
         for (int k : secKeys) m.put(k, secondary);
         m.put(Theme.key_divider, border);
         // Chat screen: MemberPrive Android 3.0.1 "gold chat" style (ANDROID-GOLD-CHAT-STYLE.md, Theme.kt/Screens.kt 9f7bb6a)
-        final int cSurface = dark ? 0xFF17130D : 0xFFFFFFFF;
-        final int cSurface2 = dark ? 0xFF221C13 : 0xFFEFE9DD;
-        final int cText = dark ? 0xFFF2EADB : 0xFF1A1712;
-        final int cMuted = dark ? 0xFF9C927F : 0xFF7A7264;
-        final int cGold = dark ? 0xFFD4B06A : 0xFF9C7A35;
-        final int cOnGold = dark ? 0xFF1A1206 : 0xFFFFFFFF;
-        final int mine = dark ? 0xFFD4B06A : 0xFFE6CF9B;
-        final int onMine = 0xFF1A1206;
-        final int theirs = dark ? 0xFF221C13 : 0xFFFFFFFF;
-        final int cDivider = dark ? 0x1FF0C060 : 0x1F1A1712;
-        m.put(Theme.key_chat_wallpaper, dark ? 0xFF0C0A06 : 0xFFF7F4EE);
+        final int cSurface = dark ? 0xFF1C1416 : 0xFFFFFFFF;
+        final int cSurface2 = dark ? 0xFF2A1F22 : 0xFFF1E6E8;
+        final int cText = dark ? 0xFFF8F2F3 : 0xFF1C1315;
+        final int cMuted = cMuted(dark);
+        final int cGold = dark ? 0xFFF06C7E : 0xFFC4193A;
+        final int cOnGold = dark ? 0xFF1C0A0E : 0xFFFFFFFF;
+        final int mine = dark ? 0xFFF06C7E : 0xFFF6CDD5;
+        final int onMine = 0xFF1C0A0E;
+        final int theirs = dark ? 0xFF2A1F22 : 0xFFFFFFFF;
+        final int cDivider = dark ? 0x1FFF7A8A : 0x1F1C1315;
+        m.put(Theme.key_chat_wallpaper, dark ? 0xFF0D090A : 0xFFF8F4F4);
         m.put(Theme.key_chat_outBubble, mine);
         m.put(Theme.key_chat_outBubbleGradient1, 0); // solid gold, no accent gradient
         m.put(Theme.key_chat_outBubbleGradient2, 0);
         m.put(Theme.key_chat_outBubbleGradient3, 0);
-        m.put(Theme.key_chat_outBubbleSelected, dark ? 0xFFC29E58 : 0xFFDCC189);
+        m.put(Theme.key_chat_outBubbleSelected, dark ? 0xFFD85A6C : 0xFFEDB6C1);
         m.put(Theme.key_chat_inBubble, theirs);
-        m.put(Theme.key_chat_inBubbleSelected, dark ? 0xFF2C2519 : 0xFFF3EEE4);
+        m.put(Theme.key_chat_inBubbleSelected, dark ? 0xFF352629 : 0xFFF4ECEE);
         m.put(Theme.key_chat_outBubbleShadow, dark ? 0x00000000 : cDivider);
         m.put(Theme.key_chat_inBubbleShadow, dark ? 0x00000000 : cDivider);
         m.put(Theme.key_chat_messageTextOut, onMine);
@@ -109,13 +115,18 @@ public final class PriveTheme {
 
     private static android.graphics.drawable.ColorDrawable wallDay, wallNight;
 
-    /** Plain gold-chat background (#0C0A06 night / #F7F4EE day) for every chat, or null when the Prive theme is off. */
+    /** Plain gold-chat background (#0D090A night / #F8F4F4 day) for every chat, or null when the Prive theme is off. */
     public static android.graphics.drawable.Drawable chatWallpaper(boolean dark) {
         if (!enabled) return null;
-        if (dark) { if (wallNight == null) wallNight = new android.graphics.drawable.ColorDrawable(0xFF0C0A06); return wallNight; }
-        if (wallDay == null) wallDay = new android.graphics.drawable.ColorDrawable(0xFFF7F4EE);
+        if (dark) { if (wallNight == null) wallNight = new android.graphics.drawable.ColorDrawable(0xFF0D090A); return wallNight; }
+        if (wallDay == null) wallDay = new android.graphics.drawable.ColorDrawable(0xFFF8F4F4);
         return wallDay;
     }
+
+    /** PRIVE t3021u: Ruby chat-preview colours for the Day / Night theme tiles (same values as the chat palette above). */
+    public static int previewChatBackground(boolean dark) { return dark ? 0xFF0D090A : 0xFFF8F4F4; }
+    public static int previewIncomingBubble(boolean dark) { return dark ? 0xFF2A1F22 : 0xFFFFFFFF; }
+    public static int previewOutgoingBubble(boolean dark) { return dark ? 0xFFF06C7E : 0xFFF6CDD5; }
 
     /** The Prive colour for {@code key} (as an unsigned 32-bit value), or -1 when not overridden. Thread-safe. */
     public static long override(int key, boolean dark) {

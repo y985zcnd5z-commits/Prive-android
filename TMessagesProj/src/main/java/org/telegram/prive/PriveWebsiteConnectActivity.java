@@ -168,7 +168,7 @@ public class PriveWebsiteConnectActivity extends Activity {
         back.setImageResource(R.drawable.ic_ab_back);
         back.setColorFilter(GOLD);
         back.setScaleType(android.widget.ImageView.ScaleType.CENTER);
-        back.setBackground(org.telegram.ui.ActionBar.Theme.createSelectorDrawable(0x22C9A86A, 1));
+        back.setBackground(org.telegram.ui.ActionBar.Theme.createSelectorDrawable(0x22FF7A8A, 1));
         back.setContentDescription("Back");
         back.setOnClickListener(v -> onBackPressed());
         bar.addView(back, new LinearLayout.LayoutParams(AndroidUtilities.dp(54), ViewGroup.LayoutParams.MATCH_PARENT));
@@ -183,7 +183,7 @@ public class PriveWebsiteConnectActivity extends Activity {
         bar.addView(title);
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(56)));
         View hair = new View(this); // gold hairline divider
-        hair.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0x00C9A86A, 0xAAC9A86A, 0x00C9A86A}));
+        hair.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0x00FF7A8A, 0xAAFF7A8A, 0x00FF7A8A}));
         root.addView(hair, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
         hairline = hair;
         titleBar = bar;

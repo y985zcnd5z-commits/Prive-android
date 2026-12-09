@@ -725,7 +725,14 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         darkThemes.clear();
         for (int a = 0, N = Theme.themes.size(); a < N; a++) {
             Theme.ThemeInfo themeInfo = Theme.themes.get(a);
-            if (currentType != THEME_TYPE_BASIC && currentType != THEME_TYPE_THEMES_BROWSER) {
+            // PRIVE t3021u (Mark: "Should be day and night"): the preferred night theme list (Night theme screen) and the theme
+            // browser only offer the Prive+ Day and Prive+ Night themes (Ruby); Telegram's Classic / Dark / Arctic Blue and
+            // downloaded themes are no longer listed.
+            if (currentType == THEME_TYPE_NIGHT || currentType == THEME_TYPE_THEMES_BROWSER) {
+                if (themeInfo.info != null || themeInfo.pathToFile != null || !("Day".equals(themeInfo.name) || "Night".equals(themeInfo.name))) {
+                    continue;
+                }
+            } else if (currentType != THEME_TYPE_BASIC) {
                 if (themeInfo.isLight() || themeInfo.info != null && themeInfo.info.document == null) {
                     continue;
                 }
@@ -840,7 +847,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 automaticBrightnessRow = rowCount++;
                 automaticBrightnessInfoRow = rowCount++;
             }
-            if (Theme.selectedAutoNightType != Theme.AUTO_NIGHT_TYPE_NONE) {
+            // PRIVE t3021u (decision 02:30): the Day / Night tiles stay visible in Disabled mode too, so the user can switch back.
+            {
                 preferedHeaderRow = rowCount++;
                 themeListRow = rowCount++;
                 hasThemeAccents = Theme.getCurrentNightTheme().hasAccentColors();
