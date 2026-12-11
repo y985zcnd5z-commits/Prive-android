@@ -90,6 +90,8 @@ public class PriveNativeSiteView extends FrameLayout {
     final List<Screen> stack = new ArrayList<>();
     boolean dark;
     boolean suspended;
+    int groupUnread = -1; long groupAskedAt; boolean groupHas;
+    JSONObject groupEntry; // b29: the site's Models' group entry (from Home's floating list), reused on city pages
     int topInset, bottomInset;
     private boolean debugDone;
 
@@ -1061,6 +1063,7 @@ public class PriveNativeSiteView extends FrameLayout {
             scrollTopOn = data.optBoolean("scroll_top", false);
             hasHeader = header != null;
             if (header != null) rows.add(new Object[]{"siteHeader", header, 0});
+            if (header != null && floating != null) { boolean g = false; for (int i = 0; i < floating.length(); i++) { JSONObject f = floating.optJSONObject(i); if (f != null && isGroup(f)) g = true; } if (g) rows.add(new Object[]{"groupChip", new JSONObject(), 0}); }
             if (slug == null) {
                 screenTitle = data.optString("title", "Website");
                 JSONArray secs = data.optJSONArray("sections");
@@ -1104,6 +1107,7 @@ public class PriveNativeSiteView extends FrameLayout {
             title.setText(screenTitle);
             PriveDebugLog.log("nativesite: " + logName() + " loaded, " + rows.size() + " rows, " + n + " profiles (" + v + " video)");
             adapter.notifyDataSetChanged();
+            askGroupStatus();
             // t3232: the video cards start once laid out (the attach-time check ran before the cards had their place)
             list.post(this::updateVideos);
             list.postDelayed(this::updateVideos, 600);
@@ -1194,7 +1198,7 @@ public class PriveNativeSiteView extends FrameLayout {
             for (int i = 0; floating != null && i < floating.length(); i++) {
                 final JSONObject f = floating.optJSONObject(i);
                 if (f == null) continue;
-                if (hasHeader) continue; // b29 (Mark 12:58): shown as a round button in the website header instead (never over the content)
+                if ((hasHeader || slug != null) && isGroup(f)) continue; // b29 (Mark 13:29): shown as the gold chip (city header row / under the Home header)
                 LinearLayout b = new LinearLayout(getContext());
                 b.setGravity(Gravity.CENTER_VERTICAL);
                 b.setPadding(dp(14), 0, dp(16), 0);
@@ -1216,6 +1220,66 @@ public class PriveNativeSiteView extends FrameLayout {
         }
 
         boolean hasHeader;
+
+        /** b29 (Mark 13:29): the Models' group entry of this site (this page's floating list, else the one Home had). */
+        JSONObject groupEntry() {
+            for (int i = 0; floating != null && i < floating.length(); i++) {
+                JSONObject f = floating.optJSONObject(i);
+                if (f != null && isGroup(f)) { host.groupEntry = f; return f; }
+            }
+            return host.groupEntry;
+        }
+        boolean isGroup(JSONObject f) {
+            String ic = f.optString("icon", ""), lb = f.optString("label", "").toLowerCase();
+            return "group".equals(ic) || "users".equals(ic) || lb.contains("group");
+        }
+        View groupChip(Context c, java.util.List<String> avatars) {
+            final JSONObject f = groupEntry();
+            if (f == null) return null;
+            int unread = host.groupUnread >= 0 ? host.groupUnread : f.optInt("unread", f.optInt("badge", 0));
+            PriveGroupChip chip = new PriveGroupChip(c, f.optString("label", "Models' group"), avatars, unread);
+            chip.setOnClickListener(v -> { PriveDebugLog.log("nativesite: header " + f.optString("label") + " -> native chat (chip, " + chip.avatarsShown() + " avatars)"); openFloating(f); });
+            return chip;
+        }
+        java.util.List<String> cityAvatars() {
+            java.util.List<String> out = new java.util.ArrayList<>(), off = new java.util.ArrayList<>();
+            for (Object[] r : cardRows) {
+                JSONObject p = (JSONObject) r[1];
+                JSONObject m = p.optJSONObject("media");
+                String u = m != null ? resolve(m.optString("poster", null)) : null;
+                if (u == null) continue;
+                (p.optBoolean("online") ? out : off).add(u);
+            }
+            out.addAll(off);
+            return out.size() > 3 ? out.subList(0, 3) : out;
+        }
+        java.util.List<String> homeAvatars() { return cityAvatars(); }
+
+        /** spec 4.4: GET /api/me/model-group/status on the page's session, at most once a minute: chip for models/team + unread badge. */
+        void askGroupStatus() {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now - host.groupAskedAt < 60000 && host.groupAskedAt != 0) { applyGroupStatus(); return; }
+            host.groupAskedAt = now;
+            PriveNativeSiteActions.act("mgstatus", "", new JSONObject(), (ok, data, err, st) -> {
+                if (!ok || data == null) return;
+                host.groupHas = data.optBoolean("has");
+                host.groupUnread = host.groupHas ? data.optInt("unread", 0) : -1;
+                PriveDebugLog.log("nativesite: model-group status " + (host.groupHas ? "yes, unread " + host.groupUnread : "no (" + data.optInt("status") + ")"));
+                applyGroupStatus();
+            });
+        }
+        void applyGroupStatus() {
+            if (host.groupHas && groupEntry() == null) {
+                try { host.groupEntry = new JSONObject().put("label", "Models' group").put("icon", "group").put("open", new JSONObject().put("web", "/?mpmg=group")); } catch (Exception ignore) {}
+            }
+            if (groupEntry() == null) return;
+            if (slug == null) {
+                boolean has = false; int hi = -1;
+                for (int i = 0; i < rows.size(); i++) { if ("groupChip".equals(rows.get(i)[0])) has = true; if ("siteHeader".equals(rows.get(i)[0])) hi = i; }
+                if (!has && hi >= 0) { rows.add(hi + 1, new Object[]{"groupChip", new JSONObject(), 0}); headerRows++; adapter.notifyItemInserted(hi + 1); return; }
+            }
+            adapter.notifyItemRangeChanged(0, Math.max(1, headerRows));
+        }
 
         /** b29 (Mark 12:58): a floating button (e.g. Models' group) as a round header button, the same style as the theme switch. */
         View headerFloat(Context c, final JSONObject f) {
@@ -1358,12 +1422,6 @@ public class PriveNativeSiteView extends FrameLayout {
                     JSONObject logo = s.optJSONObject("logo");
                     TextView lg = text(c, logo != null ? logo.optString("text", "") : "", 18, true, goldText(d), 0, false);
                     row.addView(lg, new LinearLayout.LayoutParams(0, -2, 1f));
-                    for (int fi = 0; floating != null && fi < floating.length(); fi++) { // b29: Models' group etc. next to the theme switch
-                        JSONObject fo = floating.optJSONObject(fi);
-                        if (fo == null || fo.optString("label").isEmpty()) continue;
-                        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(dp(28), dp(28)); l.leftMargin = dp(8);
-                        row.addView(headerFloat(c, fo), l);
-                    }
                     if (s.optBoolean("theme")) {
                         // t3232 (Mark 10:53): the website's switch: 28 px gold circle, gold-brown ring, dark sun (night) / moon (day) icon
                         Icon th = new Icon(c, d ? "sun" : "moon", 0xFF0C0A06);
@@ -1560,11 +1618,52 @@ public class PriveNativeSiteView extends FrameLayout {
                     col.addView(b, lp(-2, 20, 0));
                     break;
                 }
-                case "cityTitle":
-                    col.addView(text(c, s.optString("eyebrow"), 9.5f, false, goldText(d), 1.9f, true));
-                    col.addView(text(c, s.optString("name"), 24, true, text(d), 0, false), lp(-1, -2, 6));
-                    if (s.optString("count_label").length() > 0) col.addView(text(c, s.optString("count_label"), 12, false, muted(d), 0, false), lp(-1, -2, 8));
+                case "cityTitle": {
+                    final LinearLayout left = new LinearLayout(c);
+                    left.setOrientation(LinearLayout.VERTICAL);
+                    left.addView(text(c, s.optString("eyebrow"), 9.5f, false, goldText(d), 1.9f, true));
+                    final TextView nm = text(c, s.optString("name"), 24, true, text(d), 0, false);
+                    nm.setSingleLine(true);
+                    left.addView(nm, lp(-2, -2, 6));
+                    if (s.optString("count_label").length() > 0) left.addView(text(c, s.optString("count_label"), 12, false, muted(d), 0, false), lp(-2, -2, 8));
+                    final View chip = groupChip(c, cityAvatars());
+                    if (chip == null) { col.addView(left, new LinearLayout.LayoutParams(-1, -2)); break; }
+                    // b29 (Mark 13:29): Models' group chip on the right of the city header row; the title keeps one line (the chip gives way)
+                    FrameLayout row = new FrameLayout(c) {
+                        @Override protected void onMeasure(int wms, int hms) {
+                            int w = MeasureSpec.getSize(wms);
+                            left.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                            int room = Math.max(0, w - left.getMeasuredWidth() - dp(12));
+                            chip.measure(MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(40), MeasureSpec.EXACTLY));
+                            boolean fits = chip.getMeasuredWidth() <= room && room >= dp(96);
+                            chip.setVisibility(fits ? VISIBLE : GONE);
+                            if (!fits) PriveDebugLog.log("nativesite: group chip hidden (no room next to the city title)");
+                            setMeasuredDimension(w, Math.max(left.getMeasuredHeight(), dp(40)));
+                        }
+                        @Override protected void onLayout(boolean ch, int l, int t, int r, int b) {
+                            left.layout(0, 0, left.getMeasuredWidth(), left.getMeasuredHeight());
+                            if (chip.getVisibility() == VISIBLE) {
+                                // centred on the name + count block, like the website
+                                int cy = nm.getTop() + (left.getMeasuredHeight() - nm.getTop()) / 2;
+                                int top = Math.max(0, cy - chip.getMeasuredHeight() / 2);
+                                chip.layout(r - l - chip.getMeasuredWidth(), top, r - l, top + chip.getMeasuredHeight());
+                            }
+                        }
+                    };
+                    row.addView(left);
+                    row.addView(chip);
+                    col.addView(row, new LinearLayout.LayoutParams(-1, -2));
                     break;
+                }
+                case "groupChip": { // Home: the chip right-aligned under the site header (the floating pill is gone)
+                    View chip = groupChip(c, homeAvatars());
+                    if (chip == null) break;
+                    LinearLayout r = new LinearLayout(c);
+                    r.setGravity(Gravity.END);
+                    r.addView(chip, new LinearLayout.LayoutParams(-2, dp(40)));
+                    col.addView(r, new LinearLayout.LayoutParams(-1, -2));
+                    break;
+                }
                 case "cta": {
                     TextView b = text(c, s.optString("label"), 14, true, INK, 0, false);
                     b.setGravity(Gravity.CENTER);

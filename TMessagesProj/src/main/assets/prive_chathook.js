@@ -74,6 +74,8 @@
           (a.kind === 'elitecall' ? api('GET', '/fan/elite-calls/quote?creator=' + encodeURIComponent(slug)) : api('GET', '/fan/live-quote?creator=' + encodeURIComponent(slug))).catch(function (e) { return { _err: e.code || e.message, _status: e.status }; })
         ]).then(function (r) { var un = r[0] && r[0].on !== false && (r[0].unlinked || []).indexOf(slug) >= 0; return { unavailable: !!un, quote: r[1], signedIn: signed(), credits: credits() }; });
       },
+      // b29 (Mark 13:09/13:29): does this person have the Models' group + its unread count (models and team; a fan gets 401/403)
+      mgstatus: function () { return api('GET', '/me/model-group/status').then(function (j) { return { has: true, unread: Number(j.unread) || 0 }; }, function (e) { return { has: false, status: e.status || 0 }; }); },
       login: function (slug) { send({ kind: 'web', why: 'sign in' }); try { if (W.UI && UI.requireLogin) UI.requireLogin(true); } catch (e) {} return Promise.resolve({ shown: true }); },
       // after the native confirm only: the site's own tip (UI.tip -> Continue -> the site's spend confirm, pressed for the fan)
       tip: function (slug, a) {

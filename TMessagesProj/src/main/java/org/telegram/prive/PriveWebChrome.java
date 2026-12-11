@@ -95,7 +95,7 @@ public class PriveWebChrome extends WebChromeClient {
     @Override
     public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
         if (fileCb != null) { fileCb.onReceiveValue(null); fileCb = null; }
-        if (!origin.own(String.valueOf(view.getUrl()))) { cb.onReceiveValue(null); return true; }
+        if (!origin.own(String.valueOf(view.getUrl()))) { PriveDebugLog.log("site: file chooser refused (not this site)"); cb.onReceiveValue(null); return true; }
         fileCb = cb;
         boolean wantsVisual = wantsVisual(params);
         if (wantsVisual && Build.VERSION.SDK_INT >= 23 && act.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -130,6 +130,9 @@ public class PriveWebChrome extends WebChromeClient {
         for (String m : mimes) if (!m.startsWith("audio/")) { audioOnly = false; break; }
         Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
         pick.addCategory(Intent.CATEGORY_OPENABLE);
+        // b29 (Mark 13:34, admin "Free videos" Upload): <input multiple> may pick several files (all go back to the page)
+        if (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        PriveDebugLog.log("site: file chooser opened (" + (mimes.length == 0 ? "any" : String.join(",", mimes)) + (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE ? ", multiple" : "") + ")");
         if (mimes.length == 1) pick.setType(mimes[0]);
         else { pick.setType(audioOnly ? "audio/*" : "*/*"); if (mimes.length > 1) pick.putExtra(Intent.EXTRA_MIME_TYPES, mimes); }
         if (mimes.length == 0) { pick.setType("*/*"); pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"}); }
@@ -163,13 +166,16 @@ public class PriveWebChrome extends WebChromeClient {
         if (res == Activity.RESULT_OK) {
             if (data != null && data.getClipData() != null && data.getClipData().getItemCount() > 0 && data.getClipData().getItemAt(0).getUri() != null
                     && !data.getClipData().getItemAt(0).getUri().equals(cameraOut)) {
-                out = new Uri[]{data.getClipData().getItemAt(0).getUri()};
+                ArrayList<Uri> all = new ArrayList<>();
+                for (int i = 0; i < data.getClipData().getItemCount(); i++) { Uri x = data.getClipData().getItemAt(i).getUri(); if (x != null) all.add(x); }
+                out = all.toArray(new Uri[0]);
             } else if (data != null && data.getData() != null) {
                 out = new Uri[]{data.getData()};   // gallery / file pick / video capture
             } else if (cameraOut != null) {
                 out = new Uri[]{cameraOut};          // photo capture writes to our file
             }
         }
+        PriveDebugLog.log("site: file chooser " + (out == null ? "cancelled" : "returned " + out.length + " file(s)"));
         cb.onReceiveValue(out);
         return true;
     }
