@@ -55,6 +55,12 @@ public final class PriveChatListHooks {
         int s = scope;
         if (s == SCOPE_CHANNELS || s == SCOPE_BOTS || s == SCOPE_TELEGRAM) return new java.util.ArrayList<>();
         java.util.List<PriveWebsiteChats.Chat> all = PriveWebsiteChats.visible();
+        PriveChatFolders.Folder priveFolder = PriveChatFolders.selectedLocal(); // PRIVE t3070b: a Prive+ folder chip lists only its website chats
+        if (priveFolder != null) {
+            java.util.ArrayList<PriveWebsiteChats.Chat> in = new java.util.ArrayList<>();
+            for (PriveWebsiteChats.Chat c : all) if (priveFolder.containsWebsite(c.id)) in.add(c);
+            all = in;
+        }
         if (s != SCOPE_UNREAD) return all;
         java.util.ArrayList<PriveWebsiteChats.Chat> out = new java.util.ArrayList<>();
         for (PriveWebsiteChats.Chat c : all) if (c.badgeUnread() > 0) out.add(c);
@@ -70,6 +76,7 @@ public final class PriveChatListHooks {
     public static void openWebsiteChat(Context ctx, PriveWebsiteChats.Chat chat) {
         if (ctx == null || chat == null) return;
         PriveDebugLog.log("open website chat (" + (chat.bridged ? "bridged" : chat.role) + ")");
+        PriveWebsiteChats.acknowledgeAI(chat); // t3130: opening the chat clears its "AI replied" chip on this phone
         PriveWebsiteConnectActivity.openChat(ctx, chat);
     }
 
@@ -124,6 +131,12 @@ public final class PriveChatListHooks {
         // the wording follows the chip / dock scope (Unread, Channels, Websites)
         final Runnable update = () -> {
             int sc = scope;
+            if (PriveChatFolders.selected() != null) { // PRIVE t3070b: an empty folder chip page
+                title.setText("No chats in this folder");
+                sub.setText("Long-press a chat and choose Add to folder.");
+                btn.setVisibility(View.GONE);
+                return;
+            }
             boolean filtered = sc == SCOPE_UNREAD || sc == SCOPE_CHANNELS;
             title.setText(sc == SCOPE_UNREAD ? "No unread chats" : sc == SCOPE_CHANNELS ? "No channels yet" : "No website chats yet");
             sub.setText(sc == SCOPE_UNREAD ? "You're all caught up." : sc == SCOPE_CHANNELS ? "Channels you join show up here."
@@ -132,8 +145,8 @@ public final class PriveChatListHooks {
         };
         update.run();
         box.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override public void onViewAttachedToWindow(View v) { update.run(); addScopeListener(update); }
-            @Override public void onViewDetachedFromWindow(View v) { removeScopeListener(update); }
+            @Override public void onViewAttachedToWindow(View v) { update.run(); addScopeListener(update); PriveChatFolders.addListener(update); }
+            @Override public void onViewDetachedFromWindow(View v) { removeScopeListener(update); PriveChatFolders.removeListener(update); }
         });
         return box;
     }

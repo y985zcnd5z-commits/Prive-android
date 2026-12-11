@@ -61,6 +61,7 @@ public class PriveWebsiteChatCell extends View {
         chat = c;
         String url = PriveServerMedia.url(c == null ? null : c.avatarUrl);
         if (url != null) avatar.setImage(url, "56_56", null, null, 0); else avatar.setImageBitmap((android.graphics.Bitmap) null);
+        if (c != null) setContentDescription(c.displayTitle() + (c.showsAIReplied() ? ", AI replied" : "") + (c.unread > 0 ? ", " + c.unread + " unread" : "") + (c.isPinned() ? ", pinned" : "")); // t3130
         invalidate();
     }
 
@@ -134,9 +135,32 @@ public class PriveWebsiteChatCell extends View {
         else if (chat.lastMine) preview = "You: " + preview;
         textPaint.setColor(Theme.getColor(Theme.key_chats_message));
         int textAvail = textRight - textLeft - (showBadge ? badgeW + dp(8) : 0);
-        CharSequence pv = TextUtils.ellipsize(preview, textPaint, Math.max(dp(10), textAvail), TextUtils.TruncateAt.END);
-        float pvX = rtl ? textRight - textPaint.measureText(pv.toString()) : textLeft;
-        canvas.drawText(pv.toString(), pvX, dp(58), textPaint);
+        if (chat.showsAIReplied()) {
+            // t3130: "🤖 AI replied · " chip in front of the preview (accent, semibold), like iPhone
+            String chipText = "\uD83E\uDD16 AI replied";
+            String dot = " \u00b7 ";
+            android.graphics.Typeface old = textPaint.getTypeface();
+            textPaint.setTypeface(AndroidUtilities.bold());
+            float chipW = textPaint.measureText(chipText);
+            textPaint.setTypeface(old);
+            float dotW = textPaint.measureText(dot);
+            float restW = Math.max(dp(10), textAvail - chipW - dotW);
+            CharSequence pv = TextUtils.ellipsize(preview, textPaint, restW, TextUtils.TruncateAt.END);
+            float total = chipW + dotW + textPaint.measureText(pv.toString());
+            float x = rtl ? textRight - total : textLeft;
+            textPaint.setTypeface(AndroidUtilities.bold());
+            textPaint.setColor(accent);
+            canvas.drawText(chipText, x, dp(58), textPaint);
+            textPaint.setTypeface(old);
+            textPaint.setColor(Theme.getColor(Theme.key_chats_date));
+            canvas.drawText(dot, x + chipW, dp(58), textPaint);
+            textPaint.setColor(Theme.getColor(Theme.key_chats_message));
+            canvas.drawText(pv.toString(), x + chipW + dotW, dp(58), textPaint);
+        } else {
+            CharSequence pv = TextUtils.ellipsize(preview, textPaint, Math.max(dp(10), textAvail), TextUtils.TruncateAt.END);
+            float pvX = rtl ? textRight - textPaint.measureText(pv.toString()) : textLeft;
+            canvas.drawText(pv.toString(), pvX, dp(58), textPaint);
+        }
 
         if (useSeparator) {
             divider.setColor(Theme.getColor(Theme.key_divider));

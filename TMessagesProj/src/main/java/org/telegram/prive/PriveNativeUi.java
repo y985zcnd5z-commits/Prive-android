@@ -254,7 +254,8 @@ public final class PriveNativeUi {
     public static ImageView icon(Context c, String name, int tint) {
         int res = R.drawable.msg_media;
         String n = name == null ? "" : name;
-        if (n.contains("video")) res = R.drawable.msg_videocall;
+        if (n.contains("ellipsis")) res = R.drawable.ic_ab_other;
+        else if (n.contains("video")) res = R.drawable.msg_videocall;
         else if (n.contains("question") || n.contains("help")) res = R.drawable.msg_help;
         else if (n.contains("person.2") || n.contains("group")) res = R.drawable.msg_groups;
         else if (n.contains("photo")) res = R.drawable.msg_gallery;

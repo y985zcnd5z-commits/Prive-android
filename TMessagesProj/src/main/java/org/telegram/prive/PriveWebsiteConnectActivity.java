@@ -349,7 +349,10 @@ public class PriveWebsiteConnectActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         // Lets prive-connect.js know it runs inside the app (it then uses prive:// instead of intent://).
         s.setUserAgentString(s.getUserAgentString() + " PriveApp");
-        webView.setWebChromeClient(new WebChromeClient());
+        // t3071: file inputs (photo / video / audio), microphone / camera for voice + round video, Location (own origin only)
+        chrome = new PriveWebChrome(this, url -> isOwnOrigin(Uri.parse(String.valueOf(url))));
+        webView.setWebChromeClient(chrome);
+        chrome.attach(webView);
         // Copy / Share for the My Website embed snippet, so nothing has to leave the app. Only callable from our own pages.
         webView.addJavascriptInterface(new Object() {
             @JavascriptInterface public void copy(String text) {
@@ -432,7 +435,7 @@ public class PriveWebsiteConnectActivity extends Activity {
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) { if (health != null) health.nav(); }
 
             @Override
-            public void onPageCommitVisible(WebView view, String url) { if (health != null) health.nav(); }
+            public void onPageCommitVisible(WebView view, String url) { if (health != null) health.committed(); }
 
             // t3056: the shared web renderer hung or crashed: rebuild this screen (fresh renderer) instead of "Connecting..." forever / an app crash
             @Override
@@ -443,6 +446,8 @@ public class PriveWebsiteConnectActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                if (health != null) health.loaded(); // t3068
+                if (chrome != null) chrome.onPageFinished(view, url); // t3071
                 if (pendingThenUrl != null && url != null && url.contains("/app/")) {
                     final String then = pendingThenUrl;
                     pendingThenUrl = null;
@@ -466,6 +471,19 @@ public class PriveWebsiteConnectActivity extends Activity {
     }
 
     private PriveWebHealth health; // t3056
+    private PriveWebChrome chrome; // t3071
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        if (chrome != null && chrome.onActivityResult(requestCode, resultCode, data)) return;
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (chrome != null && chrome.onRequestPermissionsResult(requestCode, permissions, grantResults)) return;
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    }
 
     @Override
     protected void onResume() {
@@ -483,6 +501,7 @@ public class PriveWebsiteConnectActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (health != null) health.stop(); // t3056
+        if (chrome != null) chrome.destroy(); // t3071
         if ("choose".equals(currentTab)) PriveFirstRun.chooserDone();
         if (webView != null) { webView.destroy(); webView = null; }
         super.onDestroy();

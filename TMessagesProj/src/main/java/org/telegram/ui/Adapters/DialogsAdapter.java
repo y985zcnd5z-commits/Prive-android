@@ -1874,7 +1874,8 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
 
         // PRIVE: website chats merged into the main All list (pinned on top, then by time); Telegram rows only when shown
         final boolean priveMerge = org.telegram.prive.PriveChatListHooks.mergeWebsiteChats(dialogsType, folderId, communityId, filter);
-        final java.util.List<org.telegram.prive.PriveWebsiteChats.Chat> priveRows = priveMerge ? org.telegram.prive.PriveChatListHooks.websiteRows() : null;
+        final java.util.List<org.telegram.prive.PriveWebsiteChats.Chat> priveRows = priveMerge ? org.telegram.prive.PriveChatListHooks.websiteRows()
+                : org.telegram.prive.PriveFolderLinks.rowsFor(currentAccount, dialogsType, folderId, communityId, filter); // PRIVE t3070: website chats the user added to this Telegram folder
         int priveIdx = 0;
         if (priveRows != null) {
             while (priveIdx < priveRows.size() && priveRows.get(priveIdx).isPinned()) {
@@ -1903,9 +1904,11 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             // PRIVE t2849u: Channels tab with no channels -> "No channels yet" even while Telegram chats are shown (like the iPhone)
             final boolean priveChannelsEmpty = folderId == 0 && org.telegram.prive.PriveChatListHooks.mainListPublic(dialogsType, folderId)
                     && org.telegram.prive.PriveChatListHooks.scope() == org.telegram.prive.PriveChatListHooks.SCOPE_CHANNELS && array.isEmpty();
-            if (org.telegram.prive.PriveChatListHooks.telegramHidden(dialogsType, folderId) || priveChannelsEmpty) {
+            // PRIVE t3070b: a Prive+ folder chip page: its chats only, no loading rows / Telegram empty state ("No chats in this folder" when empty)
+            final boolean priveLocalFolder = folderId == 0 && org.telegram.prive.PriveChatListHooks.mainListPublic(dialogsType, folderId) && org.telegram.prive.PriveChatFolders.selectedLocal() != null;
+            if (org.telegram.prive.PriveChatListHooks.telegramHidden(dialogsType, folderId) || priveChannelsEmpty || priveLocalFolder) {
                 // Telegram chats hidden: no loading rows, no Telegram empty state, no contact suggestions
-                if (priveRows == null || priveRows.isEmpty()) {
+                if ((priveRows == null || priveRows.isEmpty()) && array.isEmpty()) {
                     itemInternals.add(new ItemInternal(VIEW_TYPE_PRIVE_EMPTY));
                 }
                 itemInternals.add(new ItemInternal(VIEW_TYPE_LAST_EMPTY));
@@ -1917,7 +1920,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                     itemInternals.add(new ItemInternal(VIEW_TYPE_FLICKER));
                 }
                 itemInternals.add(new ItemInternal(VIEW_TYPE_LAST_EMPTY));
-            } else if (dialogsCount == 0 || unreadOnlyEmpty) {
+            } else if ((dialogsCount == 0 && (priveRows == null || priveRows.isEmpty())) || unreadOnlyEmpty) { // PRIVE t3070: a folder with only website chats is not empty
                 isEmpty = dialogsCount == 0;
                 if (requestPeerType != null) {
                     itemInternals.add(new ItemInternal(VIEW_TYPE_REQUIRED_EMPTY));

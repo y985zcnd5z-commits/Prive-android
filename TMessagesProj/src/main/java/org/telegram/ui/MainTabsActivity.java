@@ -1339,7 +1339,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                     return;
                 }
                 if (item == org.telegram.prive.PriveDock.ACCOUNT) {
-                    url = url + (url.contains("?") ? "&" : "?") + "prive_open=account";
+                    // t289: the manifest + signed-in role may pick a native screen (admin hub / Studio / native Account page)
+                    org.telegram.prive.PriveSiteApp.accountFromMain(ctx, url, site.optString("name", ""), site.optString("icon", null));
+                    return;
                 }
                 org.telegram.prive.PriveSiteBrowserActivity.open(ctx, url, site.optString("name", ""), site.optString("icon", null), item);
                 return;

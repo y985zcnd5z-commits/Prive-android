@@ -109,7 +109,7 @@ public class PriveDock extends View {
     // (set by MainTabsActivity), tinted fan night #110C0D / day cream ~40% with a ~15% hairline on top. Older Android: a
     // translucent tint only. The list scrolls under it.
     private boolean glass;
-    public static final int TINT_NIGHT = 0x66110C0D, TINT_DAY = 0x6BF8F4F4;
+    public static final int TINT_NIGHT = 0x66110C0D, TINT_DAY = 0xF0FFFFFF; // t3084u (Mark): day dock background white (near-opaque); was 0x6BF8F4F4 cream ~42%
     public static final int HAIRLINE_NIGHT = 0x26FFFFFF, HAIRLINE_DAY = 0x26000000;
 
     public static org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider glassProvider(Theme.ResourcesProvider rp) {
@@ -175,7 +175,7 @@ public class PriveDock extends View {
         float rad = (h - 2 * p) / 2f;
         if (!glass) {
             // no blur (Android 11 and older): a translucent fan tint, a hairline on top
-            bg.setColor(dark ? 0xD9110C0D : 0xD9F8F4F4);
+            bg.setColor(dark ? 0xD9110C0D : 0xF0FFFFFF); // t3084u: day white
             bg.setShadowLayer(dp(8), 0, dp(2), dark ? 0x66000000 : 0x26000000);
             canvas.drawRoundRect(r, rad, rad, bg);
             border.setColor(dark ? HAIRLINE_NIGHT : HAIRLINE_DAY);
@@ -353,7 +353,7 @@ public class PriveDock extends View {
                     Paint gap = new Paint(Paint.ANTI_ALIAS_FLAG);
                     gap.setStyle(Paint.Style.STROKE);
                     gap.setStrokeWidth(2.2f);
-                    gap.setColor(Theme.isCurrentThemeDark() ? 0xFF2A1F22 : 0xFFF8F4F4);
+                    gap.setColor(Theme.isCurrentThemeDark() ? 0xFF2A1F22 : 0xFFFFFFFF); // t3084u: day dock is white
                     c.drawRoundRect(new RectF(1.4f, 3.2f, 16.4f, 14.4f), 5.4f, 5.4f, gap);
                 }
                 c.drawPath(path, ip);

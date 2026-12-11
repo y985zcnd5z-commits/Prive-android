@@ -719,6 +719,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private final static int add_to_folder = 109;
     private final static int remove_from_folder = 110;
     private final static int community_ungroup = 111;
+    private final static int prive_add_local = 140; // PRIVE t3070b
+    private final static int prive_remove_local = 141; // PRIVE t3070b
+    private ActionBarMenuSubItem priveAddLocalItem, priveRemoveLocalItem;
 
     private final static int ARCHIVE_ITEM_STATE_PINNED = 0;
     private final static int ARCHIVE_ITEM_STATE_SHOWED = 1;
@@ -3645,7 +3648,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     if (tabId < 0 || tabId >= dialogFilters.size()) {
                         return 0;
                     }
-                    return getMessagesController().getDialogFilters().get(tabId).unreadCount;
+                    return getMessagesController().getDialogFilters().get(tabId).unreadCount + org.telegram.prive.PriveFolderLinks.unreadFor(currentAccount, getMessagesController().getDialogFilters().get(tabId)); // PRIVE t3070: + unread website chats in the folder
                 }
 
                 @Override
@@ -3949,6 +3952,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         hideActionMode(true);
                     });
                     showDialog(sheet);
+                } else if (id == prive_add_local) { // PRIVE t3070b
+                    org.telegram.prive.PriveChatFolders.showAddTelegramChats(DialogsActivity.this, selectedDialogs, () -> hideActionMode(true));
+                } else if (id == prive_remove_local) { // PRIVE t3070b
+                    org.telegram.prive.PriveChatFolders.Folder priveF = org.telegram.prive.PriveChatFolders.selectedLocal();
+                    if (priveF != null) for (Long did : new ArrayList<>(selectedDialogs)) org.telegram.prive.PriveChatFolders.setTelegram(priveF.id, did, false);
+                    hideActionMode(true);
                 } else if (id == remove_from_folder) {
                     MessagesController.DialogFilter filter = getMessagesController().getDialogFilters().get(viewPages[0].selectedType);
                     ArrayList<Long> neverShow = FiltersListBottomSheet.getDialogsCount(DialogsActivity.this, filter, selectedDialogs, false, false);
@@ -4833,6 +4842,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     org.telegram.prive.PriveHeader.updateTitle(actionBar, f);
                     if (viewPages != null) for (ViewPage vp : viewPages) if (vp != null && vp.dialogsAdapter != null) vp.dialogsAdapter.notifyDataSetChanged();
                 });
+                priveSitesBar.setFolderHost(priveFolderHost); // PRIVE t3070b: folder chips (Telegram folders + Prive+ folders)
                 priveSitesBar.refresh();
             }
 
@@ -6751,6 +6761,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         pin2Item = otherItem.addSubItem(pin2, R.drawable.msg_pin, LocaleController.getString(R.string.DialogPin));
         addToFolderItem = otherItem.addSubItem(add_to_folder, R.drawable.msg_addfolder, LocaleController.getString(R.string.FilterAddTo));
         removeFromFolderItem = otherItem.addSubItem(remove_from_folder, R.drawable.msg_removefolder, LocaleController.getString(R.string.FilterRemoveFrom));
+        priveAddLocalItem = otherItem.addSubItem(prive_add_local, R.drawable.msg_addfolder, "Add to Prive+ folder"); // PRIVE t3070b
+        priveRemoveLocalItem = otherItem.addSubItem(prive_remove_local, R.drawable.msg_removefolder, "Remove from Prive+ folder"); // PRIVE t3070b
         readItem = otherItem.addSubItem(read, R.drawable.msg_markread, LocaleController.getString(R.string.MarkAsRead));
         clearItem = otherItem.addSubItem(clear, R.drawable.msg_clear, LocaleController.getString(R.string.ClearHistory));
         blockItem = otherItem.addSubItem(block, R.drawable.msg_block, LocaleController.getString(R.string.BlockUser));
@@ -7070,9 +7082,115 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     // PRIVE: website chats + "Show Telegram chats" refresh the main list
     private final Runnable priveReload = () -> {
+        if (priveSitesBar != null) priveSitesBar.refreshFolders(); // PRIVE t3070b: folder chip badges
         if (viewPages == null || dialogsListFrozen) return;
         for (int a = 0; a < viewPages.length; a++) reloadViewPageDialogs(viewPages[a], false);
     };
+
+    // PRIVE t3070: website chats in Telegram folders: the folder pages and the folder tab badges follow
+    private final Runnable priveFolderTabCounters = () -> {
+        if (filterTabsView == null) return;
+        int n = getMessagesController().getDialogFilters().size();
+        for (int i = 0; i < n; i++) filterTabsView.notifyTabCounterChanged(i);
+    };
+    private final Runnable priveFolderLinksChanged = () -> {
+        priveReload.run();
+        priveFolderTabCounters.run();
+        if (priveSitesBar != null) priveSitesBar.refreshFolders(); // PRIVE t3070b: folder chip badges
+    };
+
+    // PRIVE t3070b: folder chips (like iPhone). A Telegram folder chip shows Telegram's own folder page (dialogsType 7/8, as if its
+    // hidden tab was picked); a Prive+ folder chip filters the All page (getDialogsArray / PriveChatListHooks.websiteRows).
+    private String priveAppliedFolder;
+    private final Runnable priveFolderSelectionChanged = () -> {
+        if (viewPages == null || viewPages[0] == null || fragmentView == null) return;
+        String sel = org.telegram.prive.PriveChatFolders.selected();
+        boolean selectionChanged = sel == null ? priveAppliedFolder != null : !sel.equals(priveAppliedFolder);
+        priveAppliedFolder = sel;
+        if (selectionChanged) {
+            ArrayList<MessagesController.DialogFilter> filters = getMessagesController().getDialogFilters();
+            Integer tg = org.telegram.prive.PriveChatFolders.selectedTelegramId();
+            int target = -1;
+            for (int i = 0; i < filters.size(); i++) {
+                MessagesController.DialogFilter f = filters.get(i);
+                if (tg != null ? f.id == tg && !f.isDefault() : f.isDefault()) { target = i; break; }
+            }
+            if (tg != null && target >= 0) {
+                viewPages[0].selectedType = target;
+                switchToCurrentSelectedMode(false);
+            } else if (viewPages[0].dialogsType == 7 || viewPages[0].dialogsType == 8) {
+                if (target >= 0) {
+                    viewPages[0].selectedType = target;
+                    switchToCurrentSelectedMode(false);
+                } else {
+                    viewPages[0].dialogsType = initialDialogsType;
+                    viewPages[0].dialogsAdapter.setDialogsType(initialDialogsType);
+                }
+            }
+            if (viewPages[0].layoutManager != null) viewPages[0].layoutManager.scrollToPositionWithOffset(0, 0);
+        }
+        priveReload.run();
+        if (priveSitesBar != null) priveSitesBar.refreshFolders();
+        if (selectionChanged && actionBar != null && actionBar.isActionModeShowed()) hideActionMode(true);
+    };
+
+    private final org.telegram.prive.PriveSitesBar.FolderHost priveFolderHost = new org.telegram.prive.PriveSitesBar.FolderHost() {
+        @Override public java.util.List<MessagesController.DialogFilter> telegramFolders() {
+            ArrayList<MessagesController.DialogFilter> out = new ArrayList<>();
+            for (MessagesController.DialogFilter f : getMessagesController().getDialogFilters()) if (!f.isDefault() && !f.locked) out.add(f);
+            return out;
+        }
+        @Override public int telegramBadge(MessagesController.DialogFilter f) {
+            return Math.max(0, f.unreadCount) + org.telegram.prive.PriveFolderLinks.unreadFor(currentAccount, f);
+        }
+        @Override public int localBadge(org.telegram.prive.PriveChatFolders.Folder f) {
+            int n = 0;
+            if (org.telegram.prive.PriveTelegramVisibility.isShown()) {
+                for (Long id : f.dialogIds()) { // PRIVE t3070c
+                    TLRPC.Dialog d = getMessagesController().dialogs_dict.get(id);
+                    if (d != null && (d.unread_count > 0 || d.unread_mark) && !getMessagesController().isDialogMuted(d.id, 0)) n++;
+                }
+            }
+            for (org.telegram.prive.PriveWebsiteChats.Chat c : org.telegram.prive.PriveWebsiteChats.visible()) if (f.containsWebsite(c.id) && c.badgeUnread() > 0) n++;
+            return n;
+        }
+        @Override public void folderMenu(String chipId) {
+            if (getParentActivity() == null) return;
+            if (chipId != null && chipId.startsWith("tg:")) { // Telegram's own folder screen (edit name, chats, delete)
+                Integer tg = null;
+                try { tg = Integer.parseInt(chipId.substring(3)); } catch (NumberFormatException ignore) {}
+                for (MessagesController.DialogFilter f : getMessagesController().getDialogFilters()) {
+                    if (tg != null && f.id == tg) { presentFragment(new FilterCreateActivity(f)); return; }
+                }
+                return;
+            }
+            org.telegram.prive.PriveChatFolders.showFolderMenu(DialogsActivity.this, chipId);
+        }
+        @Override public void addFolder() {
+            if (org.telegram.prive.PriveTelegramVisibility.isShown()) { // "+" = Telegram's New Folder screen (a real, synced Telegram folder), like iPhone
+                int count = getMessagesController().getDialogFilters().size();
+                if (count - 1 >= getMessagesController().config.dialogFiltersLimitDefault.get() && !getUserConfig().isPremium() || count >= getMessagesController().config.dialogFiltersLimitPremium.get()) {
+                    showDialog(new LimitReachedBottomSheet(DialogsActivity.this, getParentActivity(), LimitReachedBottomSheet.TYPE_FOLDERS, currentAccount, null));
+                    return;
+                }
+                presentFragment(new FilterCreateActivity());
+                return;
+            }
+            org.telegram.prive.PriveChatFolders.namePrompt(DialogsActivity.this, "New folder", null, "Create", n -> {
+                org.telegram.prive.PriveChatFolders.Folder f = org.telegram.prive.PriveChatFolders.create(n);
+                if (f != null) org.telegram.prive.PriveChatFolders.select(f.id);
+            });
+        }
+    };
+
+    /** PRIVE t3070b: the selected Prive+ folder's Telegram chats only (the All page while a Prive+ folder chip is selected). */
+    private ArrayList<TLRPC.Dialog> priveInLocalFolder(ArrayList<TLRPC.Dialog> source) {
+        org.telegram.prive.PriveChatFolders.Folder f = org.telegram.prive.PriveChatFolders.selectedLocal();
+        if (f == null || onlySelect || initialDialogsType != DIALOGS_TYPE_DEFAULT || source == null) return source;
+        ArrayList<TLRPC.Dialog> all = new ArrayList<>(source), out = new ArrayList<>();
+        for (TLRPC.Dialog d : all) if (d != null && !(d instanceof TLRPC.TL_dialogFolder) && f.containsTelegram(d.id)) out.add(d);
+        return out;
+    }
 
     @Override
     public void onResume() {
@@ -7080,6 +7198,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         listViewTick();
         if (!onlySelect && folderId == 0) {
             org.telegram.prive.PriveWebsiteChats.addListener(priveReload);
+            org.telegram.prive.PriveWebsiteChats.addListener(priveFolderTabCounters); // PRIVE t3070
+            org.telegram.prive.PriveChatFolders.addListener(priveFolderSelectionChanged); // PRIVE t3070b
+            org.telegram.prive.PriveFolderSync.resume(); // PRIVE t3070c: folders from the account's other devices (now + every 30 s)
+            if (priveSitesBar != null) priveSitesBar.refreshFolders();
             org.telegram.prive.PriveTelegramVisibility.addListener(priveReload);
         }
         if (priveSitesBar != null) {
@@ -7319,6 +7441,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         super.onPause();
         endListViews();
         org.telegram.prive.PriveWebsiteChats.removeListener(priveReload); // PRIVE
+        org.telegram.prive.PriveWebsiteChats.removeListener(priveFolderTabCounters); // PRIVE t3070
+        org.telegram.prive.PriveChatFolders.removeListener(priveFolderSelectionChanged); // PRIVE t3070b
+        org.telegram.prive.PriveFolderSync.pause(); // PRIVE t3070c
         org.telegram.prive.PriveTelegramVisibility.removeListener(priveReload);
         if (storiesBulletin != null) {
             storiesBulletin.hide();
@@ -8451,6 +8576,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             DialogsAdapter dialogsAdapter = (DialogsAdapter) adapter;
 
             Object item = dialogsAdapter.getItem(position);
+            if (item instanceof org.telegram.prive.PriveWebsiteChats.Chat && !onlySelect) { // PRIVE t3070: website chat -> Add to folder / Remove from folder
+                MessagesController.DialogFilter priveCurrent = null;
+                if (dialogsType == DIALOGS_TYPE_FOLDER1 || dialogsType == DIALOGS_TYPE_FOLDER2) {
+                    priveCurrent = getMessagesController().selectedDialogFilter[dialogsType == DIALOGS_TYPE_FOLDER1 ? 0 : 1];
+                }
+                org.telegram.prive.PriveFolderLinks.showMenu(this, (org.telegram.prive.PriveWebsiteChats.Chat) item, priveCurrent, priveFolderLinksChanged);
+                return true;
+            }
             if (item instanceof TLRPC.Dialog) {
                 dialog = (TLRPC.Dialog) item;
             } else {
@@ -10179,6 +10312,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
         if (removeFromFolderItem != null) {
             boolean cantRemoveFromFolder = filterTabsView == null || filterTabsView.getVisibility() != View.VISIBLE || filterTabsView.currentTabIsDefault();
+            if (org.telegram.prive.PriveChatFolders.selectedTelegramId() != null && viewPages != null && (viewPages[0].dialogsType == 7 || viewPages[0].dialogsType == 8)) cantRemoveFromFolder = false; // PRIVE t3070b: a Telegram folder chip page
             if (!cantRemoveFromFolder) {
                 try {
                     final int dialogsCount = getDialogsArray(currentAccount, viewPages[0].dialogsAdapter.getDialogsType(), folderId, dialogsListFrozen).size();
@@ -10193,11 +10327,18 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
         }
         if (addToFolderItem != null) {
-            if (folderId == 1 || filterTabsView != null && getFilterTabsVisibilityFactor(false) > 0.5f && filterTabsView.currentTabIsDefault() && !FiltersListBottomSheet.getCanAddDialogFilters(this, selectedDialogs).isEmpty()) {
+            if (folderId == 1 || filterTabsView != null && getFilterTabsVisibilityFactor(false) > 0.5f && filterTabsView.currentTabIsDefault() && !FiltersListBottomSheet.getCanAddDialogFilters(this, selectedDialogs).isEmpty()
+                    || folderId == 0 && priveSitesBar != null && org.telegram.prive.PriveChatFolders.selectedTelegramId() == null && !FiltersListBottomSheet.getCanAddDialogFilters(this, selectedDialogs).isEmpty()) { // PRIVE t3070b: Telegram folder tabs are chips
                 addToFolderItem.setVisibility(View.VISIBLE);
             } else {
                 addToFolderItem.setVisibility(View.GONE);
             }
+        }
+        if (priveAddLocalItem != null) { // PRIVE t3070b: Prive+ folders (only once one exists, like iPhone)
+            priveAddLocalItem.setVisibility(folderId == 0 && priveSitesBar != null && !org.telegram.prive.PriveChatFolders.list().isEmpty() ? View.VISIBLE : View.GONE);
+        }
+        if (priveRemoveLocalItem != null) {
+            priveRemoveLocalItem.setVisibility(folderId == 0 && priveSitesBar != null && org.telegram.prive.PriveChatFolders.selectedLocal() != null ? View.VISIBLE : View.GONE);
         }
         if (muteItem != null) {
             if (canUnmuteCount != 0) {
@@ -10783,6 +10924,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE) {
                 filterTabsView.checkTabsCounter();
             }
+            if (priveSitesBar != null) priveSitesBar.refreshFolders(); // PRIVE t3070b: folder chip badges
             updateUnreadOnlyBanner(true);
             slowedReloadAfterDialogClick = false;
         } else if (id == NotificationCenter.topicsDidLoaded) {
@@ -11000,6 +11142,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         } else if (id == NotificationCenter.dialogFiltersUpdated) {
             updateFilterTabs(true, true);
             updateUnreadOnlyBanner(true);
+            if (priveSitesBar != null) priveSitesBar.refreshFolders(); // PRIVE t3070b: Telegram folder chips follow the folders
+            Integer priveTg = org.telegram.prive.PriveChatFolders.selectedTelegramId();
+            if (priveTg != null && viewPages != null && (viewPages[0].dialogsType == 7 || viewPages[0].dialogsType == 8)) { // keep the page on the same folder after a reorder
+                ArrayList<MessagesController.DialogFilter> priveFilters = getMessagesController().getDialogFilters();
+                for (int i = 0; i < priveFilters.size(); i++) if (priveFilters.get(i).id == priveTg && viewPages[0].selectedType != i) { viewPages[0].selectedType = i; switchToCurrentSelectedMode(false); break; }
+            }
         } else if (id == NotificationCenter.dialogFiltersUnreadOnlyChanged || id == NotificationCenter.dialogsReadKeptReleased) {
             reloadPages(id == NotificationCenter.dialogFiltersUnreadOnlyChanged);
             updateUnreadOnlyBanner(true);
@@ -11288,7 +11436,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             if (folderId == 0) {
                 ArrayList<TLRPC.Dialog> scoped = priveScoped(messagesController.getDialogs(folderId), currentAccount);
-                if (scoped != null) return scoped;
+                if (scoped != null) return priveInLocalFolder(scoped); // PRIVE t3070b
+                return priveInLocalFolder(messagesController.getDialogs(folderId));
             }
             return messagesController.getDialogs(folderId);
         } else if (dialogsType == DIALOGS_TYPE_WIDGET || dialogsType == DIALOGS_TYPE_IMPORT_HISTORY) {

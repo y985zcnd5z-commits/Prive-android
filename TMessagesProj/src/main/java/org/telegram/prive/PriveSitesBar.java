@@ -2,6 +2,9 @@
  * Prive+ — unofficial Telegram client. GPL v2 or later.
  * Top of the chat list (DialogsActivity top panel): the iPhone Prive+ filter chips (PriveFilterBar.swift).
  *   [All] [Unread] ( [plane] [globe] only while Telegram chats are shown )
+ * PRIVE t3070b: then the folder chips, like iPhone: the user's Telegram folders (while Telegram chats are shown), the Prive+ folders
+ * (PriveChatFolders) and a round "+" (Telegram's New Folder screen; a Prive+ folder while Telegram chats are hidden). Each shows its
+ * unread badge (website chats in the folder included). A folder chip replaces the fixed chips' selection; a fixed chip clears it.
  * Selected = gold #FF7A8A fill with dark #110C0D label. Unselected night = white 14% fill, white 10% border, white label;
  * unselected day = white fill, dark 18% border, dark label. 36dp tall capsules, 8dp apart, no surrounding capsule.
  * No stories row (Telegram stories and website status circles are hidden, like iOS when there is nothing to show).
@@ -27,6 +30,14 @@ public class PriveSitesBar extends LinearLayout {
 
     public interface VisibilityListener { void onVisibilityWanted(boolean visible); }
     public interface FilterListener { void onFilter(int filter); }
+    /** PRIVE t3070b: what the folder chips need from the chat list screen. */
+    public interface FolderHost {
+        java.util.List<org.telegram.messenger.MessagesController.DialogFilter> telegramFolders();
+        int telegramBadge(org.telegram.messenger.MessagesController.DialogFilter f);
+        int localBadge(PriveChatFolders.Folder f);
+        void folderMenu(String chipId);
+        void addFolder();
+    }
 
     public static final int FILTER_ALL = PriveChatListHooks.SCOPE_ALL;
     static final int GOLD = 0xFFFF7A8A, DARK = 0xFF110C0D;
@@ -38,6 +49,11 @@ public class PriveSitesBar extends LinearLayout {
     private FilterListener filterListener;
     private final Runnable scopeChanged = this::onScopeChanged;
     private final Runnable visibilityChanged = this::refresh;
+    private FolderHost folderHost; // PRIVE t3070b
+    private final java.util.ArrayList<FolderChip> folderChips = new java.util.ArrayList<>();
+    private FolderChip plusChip;
+    private String folderSignature = "";
+    private final Runnable foldersChanged = this::onFoldersChanged;
 
     public PriveSitesBar(Context context) {
         super(context);
@@ -68,7 +84,7 @@ public class PriveSitesBar extends LinearLayout {
         LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, dp(36));
         lp.rightMargin = dp(8);
         row.addView(c, lp);
-        c.setOnClickListener(v -> PriveChatListHooks.setScope(c.scope));
+        c.setOnClickListener(v -> { PriveChatFolders.clearSelection(); PriveChatListHooks.setScope(c.scope); }); // PRIVE t3070b: a fixed chip clears the folder chip
         return c;
     }
 
@@ -90,11 +106,13 @@ public class PriveSitesBar extends LinearLayout {
         super.onAttachedToWindow();
         PriveChatListHooks.addScopeListener(scopeChanged);
         PriveTelegramVisibility.addListener(visibilityChanged);
+        PriveChatFolders.addListener(foldersChanged); // PRIVE t3070b
     }
 
     @Override protected void onDetachedFromWindow() {
         PriveChatListHooks.removeScopeListener(scopeChanged);
         PriveTelegramVisibility.removeListener(visibilityChanged);
+        PriveChatFolders.removeListener(foldersChanged); // PRIVE t3070b
         super.onDetachedFromWindow();
     }
 
@@ -106,7 +124,132 @@ public class PriveSitesBar extends LinearLayout {
     /** Restyle for the current theme and the Telegram-visibility setting. */
     public void refresh() {
         updateSources();
+        refreshFolders(); // PRIVE t3070b
         if (listener != null) listener.onVisibilityWanted(true);
+    }
+
+    // ---- PRIVE t3070b: folder chips ----
+
+    private void onFoldersChanged() { refreshFolders(); for (int i = 0; i < row.getChildCount(); i++) row.getChildAt(i).invalidate(); }
+
+    public void setFolderHost(FolderHost host) { folderHost = host; refreshFolders(); }
+
+    /** Rebuilds the folder chips when the folders change and updates their badges (cheap when nothing changed). */
+    public void refreshFolders() {
+        if (folderHost == null) return;
+        boolean shown = PriveTelegramVisibility.isShown();
+        java.util.ArrayList<String> ids = new java.util.ArrayList<>(), names = new java.util.ArrayList<>();
+        java.util.ArrayList<Integer> badges = new java.util.ArrayList<>();
+        if (shown) {
+            for (org.telegram.messenger.MessagesController.DialogFilter f : folderHost.telegramFolders()) {
+                ids.add("tg:" + f.id); names.add(f.name == null ? "" : f.name); badges.add(folderHost.telegramBadge(f));
+            }
+        }
+        for (PriveChatFolders.Folder f : PriveChatFolders.list()) { ids.add(f.id); names.add(f.name); badges.add(folderHost.localBadge(f)); }
+        String sel = PriveChatFolders.selected();
+        if (sel != null && !ids.contains(sel)) { PriveChatFolders.clearSelection(); }
+        String sig = ids + "|" + names;
+        if (!sig.equals(folderSignature)) {
+            folderSignature = sig;
+            for (FolderChip c : folderChips) row.removeView(c);
+            if (plusChip != null) row.removeView(plusChip);
+            folderChips.clear();
+            for (int i = 0; i < ids.size(); i++) {
+                FolderChip c = new FolderChip(getContext(), ids.get(i), names.get(i));
+                c.setContentDescription("Folder " + names.get(i));
+                c.setOnClickListener(v -> PriveChatFolders.select(c.id));
+                c.setOnLongClickListener(v -> { if (folderHost != null) folderHost.folderMenu(c.id); return true; });
+                LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, dp(36));
+                lp.rightMargin = dp(8);
+                row.addView(c, lp);
+                folderChips.add(c);
+            }
+            plusChip = new FolderChip(getContext(), null, null);
+            plusChip.setContentDescription("New folder");
+            plusChip.setOnClickListener(v -> { if (folderHost != null) folderHost.addFolder(); });
+            row.addView(plusChip, new LayoutParams(dp(36), dp(36)));
+        }
+        for (int i = 0; i < folderChips.size() && i < badges.size(); i++) folderChips.get(i).setBadge(badges.get(i));
+    }
+
+    /** A folder chip (name + unread badge) or the round "+" (id null). */
+    @SuppressLint("ViewConstructor")
+    static final class FolderChip extends android.view.View {
+        final String id;
+        private final String text;
+        private int badge;
+        private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG), bp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG), gp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+
+        FolderChip(Context c, String id, String text) {
+            super(c);
+            this.id = id; this.text = text;
+            tp.setTypeface(AndroidUtilities.bold());
+            tp.setTextSize(dp(17));
+            bp.setTypeface(AndroidUtilities.bold());
+            bp.setTextSize(dp(12));
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeWidth(dp(1));
+            gp.setStyle(Paint.Style.STROKE);
+            gp.setStrokeWidth(dp(2));
+            gp.setStrokeCap(Paint.Cap.ROUND);
+            setClickable(true);
+        }
+
+        void setBadge(int b) { if (b != badge) { badge = b; requestLayout(); invalidate(); } }
+
+        private String badgeText() { return badge > 99 ? "99+" : String.valueOf(badge); }
+        private float badgeWidth() { return badge <= 0 ? 0 : Math.max(dp(20), bp.measureText(badgeText()) + dp(12)); }
+
+        @Override protected void onMeasure(int w, int h) {
+            if (id == null) { setMeasuredDimension(dp(36), MeasureSpec.getSize(h)); return; }
+            float bw = badgeWidth();
+            int width = (int) Math.ceil(tp.measureText(text)) + dp(32) + (bw > 0 ? (int) Math.ceil(bw) + dp(6) : 0);
+            setMeasuredDimension(width, MeasureSpec.getSize(h));
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            boolean dark = Theme.isCurrentThemeDark();
+            boolean sel = id != null && id.equals(PriveChatFolders.selected());
+            float h = getHeight(), w = getWidth(), half = dp(0.5f);
+            r.set(half, half, w - half, h - half);
+            int fg;
+            if (sel) {
+                fill.setColor(GOLD); fg = DARK;
+                canvas.drawRoundRect(r, h / 2, h / 2, fill);
+            } else {
+                fill.setColor(dark ? 0x24FFFFFF : 0xFFFFFFFF);
+                stroke.setColor(dark ? 0x1AFFFFFF : 0x2E110C0D);
+                fg = dark ? 0xFFFFFFFF : DARK;
+                canvas.drawRoundRect(r, h / 2, h / 2, fill);
+                canvas.drawRoundRect(r, h / 2, h / 2, stroke);
+            }
+            if (id == null) { // "+"
+                gp.setColor(fg);
+                float cx = w / 2, cy = h / 2, a = dp(7);
+                canvas.drawLine(cx - a, cy, cx + a, cy, gp);
+                canvas.drawLine(cx, cy - a, cx, cy + a, gp);
+                return;
+            }
+            tp.setColor(fg);
+            float bw = badgeWidth();
+            float tw = tp.measureText(text);
+            float x = dp(16);
+            Paint.FontMetrics fm = tp.getFontMetrics();
+            canvas.drawText(text, x, h / 2 - (fm.ascent + fm.descent) / 2, tp);
+            if (bw > 0) {
+                float bx = x + tw + dp(6), bh = dp(20);
+                RectF br = new RectF(bx, (h - bh) / 2, bx + bw, (h + bh) / 2);
+                Paint bf = new Paint(Paint.ANTI_ALIAS_FLAG);
+                bf.setColor(sel ? DARK : GOLD);
+                canvas.drawRoundRect(br, bh / 2, bh / 2, bf);
+                bp.setColor(sel ? 0xFFFFFFFF : DARK);
+                String bt = badgeText();
+                Paint.FontMetrics bfm = bp.getFontMetrics();
+                canvas.drawText(bt, br.centerX() - bp.measureText(bt) / 2, br.centerY() - (bfm.ascent + bfm.descent) / 2, bp);
+            }
+        }
     }
 
     /** One capsule; colours are read from the current theme on every draw, so day/night switches need no listener. */
@@ -137,7 +280,7 @@ public class PriveSitesBar extends LinearLayout {
 
         @Override protected void onDraw(Canvas canvas) {
             boolean dark = Theme.isCurrentThemeDark();
-            boolean sel = PriveChatListHooks.scope() == scope;
+            boolean sel = PriveChatListHooks.scope() == scope && PriveChatFolders.selected() == null; // PRIVE t3070b: not while a folder chip is selected
             int fg;
             float h = getHeight(), w = getWidth(), half = dp(0.5f);
             r.set(half, half, w - half, h - half);

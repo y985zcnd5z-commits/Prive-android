@@ -24,6 +24,15 @@ public final class PriveWebsiteChats {
         public String id, title, role, siteId, siteName, siteDomain, siteIcon, avatarUrl, initials, lastText, kind;
         public long lastAtMs;
         public boolean lastMine, unreadMark, muted, archived, bridged;
+        /** t3130: the website's AI assistant answered and nobody on the team has since (server `ai_replied`, bool or 0/1). */
+        public boolean aiReplied;
+
+        /** t3130: show the "AI replied" chip: set by the server and not yet seen on this phone (local acknowledgement per chat). */
+        public boolean showsAIReplied() {
+            if (!aiReplied) return false;
+            long ack = aiAcks().getLong(id, 0);
+            return ack <= 0 || (lastAtMs > 0 && lastAtMs > ack);
+        }
         public int unread;
         public double pinned;
 
@@ -71,8 +80,31 @@ public final class PriveWebsiteChats {
             c.archived = o.optBoolean("archived", false);
             c.bridged = o.optBoolean("bridged", false) || id.startsWith("bc_");
             c.kind = o.isNull("kind") ? null : o.optString("kind", null);
+            Object ai = o.opt("ai_replied");
+            c.aiReplied = ai instanceof Boolean ? (Boolean) ai : (ai instanceof Number && ((Number) ai).intValue() == 1);
             return c;
         }
+    }
+
+    // t3130: "AI replied" chip, local acknowledgement (chat id -> last message time seen, ms). Nothing is sent to the server.
+    private static android.content.SharedPreferences aiAcks() {
+        return org.telegram.messenger.ApplicationLoader.applicationContext.getSharedPreferences("prive_ai_ack", android.content.Context.MODE_PRIVATE);
+    }
+
+    /** The chat was opened or answered: hide its chip until a newer message arrives. */
+    public static void acknowledgeAI(Chat c) {
+        if (c == null || c.id == null) return;
+        android.content.SharedPreferences p = aiAcks();
+        long v = c.lastAtMs > 0 ? c.lastAtMs : System.currentTimeMillis();
+        if (p.getLong(c.id, 0) >= v) return;
+        android.content.SharedPreferences.Editor e = p.edit().putLong(c.id, v);
+        java.util.Map<String, ?> all = p.getAll();
+        if (all.size() > 300) {
+            List<java.util.Map.Entry<String, ?>> l = new ArrayList<>(all.entrySet());
+            Collections.sort(l, (a, b) -> Long.compare(a.getValue() instanceof Long ? (Long) a.getValue() : 0, b.getValue() instanceof Long ? (Long) b.getValue() : 0));
+            for (int i = 0; i < l.size() - 300; i++) e.remove(l.get(i).getKey());
+        }
+        e.apply();
     }
 
     private static volatile List<Chat> chats = Collections.emptyList();

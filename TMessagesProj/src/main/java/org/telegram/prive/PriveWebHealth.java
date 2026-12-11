@@ -17,7 +17,13 @@ import android.webkit.WebView;
 import org.telegram.messenger.AndroidUtilities;
 
 public final class PriveWebHealth {
-    private static final long PERIOD = 8000, ANSWER = 5000;
+    // t3068 (b26): b25 killed the renderer on heavy pages (Mark's Oppo, admin Account page: the page's own scripts keep the renderer
+    // busy for 10+ s while it loads; b25 took 2 missed 5 s pings or ONE system "unresponsive" signal as a hang -> terminate ->
+    // rebuild -> load again -> busy again: slow Website, Account never shown). Now only a REAL hang is acted on: one probe at a time,
+    // a new probe only after the last one answered; hung = the outstanding probe has had no answer for HUNG_MS (HUNG_LOAD_MS while a
+    // page is still loading). A busy page answers late but answers, which resets everything. Chromium's "unresponsive" signal is only
+    // logged. A page change (start / commit / finish) drops the outstanding probe (an answer can be lost to the page change).
+    private static final long PERIOD = 5000, HUNG_MS = 20000, HUNG_LOAD_MS = 30000;
     private static long[] recent = new long[3];
     private static int recentIdx;
 
@@ -25,12 +31,20 @@ public final class PriveWebHealth {
     private final String tag;
     private WebView web;
     private boolean running;
-    private int misses, seq;
+    private int seq;
     private boolean terminated;
-    private int navEpoch;
+    private long probeSentAt; // 0 = no probe outstanding
+    private int probeSeq;
+    private boolean loading;
 
     /** A page started / committed: an answer lost to the page change is not a miss. */
-    public void nav() { navEpoch++; }
+    public void nav() { probeSentAt = 0; probeSeq++; loading = true; }
+
+    /** The page became visible (may come after onPageFinished): drop the outstanding probe, keep the loading state. */
+    public void committed() { probeSentAt = 0; probeSeq++; }
+
+    /** The page finished loading. */
+    public void loaded() { probeSentAt = 0; probeSeq++; loading = false; }
 
     public PriveWebHealth(Activity act, WebView web, String tag) {
         this.act = act; this.web = web; this.tag = tag;
@@ -38,10 +52,11 @@ public final class PriveWebHealth {
             try {
                 web.setWebViewRenderProcessClient(new android.webkit.WebViewRenderProcessClient() {
                     @Override public void onRenderProcessUnresponsive(WebView view, android.webkit.WebViewRenderProcess r) {
-                        PriveDebugLog.log("web(" + tag + "): renderer unresponsive (system signal)");
-                        terminate(r);
+                        PriveDebugLog.log("web(" + tag + "): renderer unresponsive (system signal, watching)"); // t3068: no kill on this alone
                     }
-                    @Override public void onRenderProcessResponsive(WebView view, android.webkit.WebViewRenderProcess r) {}
+                    @Override public void onRenderProcessResponsive(WebView view, android.webkit.WebViewRenderProcess r) {
+                        PriveDebugLog.log("web(" + tag + "): renderer responsive again");
+                    }
                 });
             } catch (Throwable ignore) {}
         }
@@ -50,20 +65,30 @@ public final class PriveWebHealth {
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!running || web == null || act.isFinishing()) return;
-            final int my = ++seq;
-            final boolean[] answered = {false};
-            final int ep = navEpoch;
-            try { web.evaluateJavascript("1", v -> { answered[0] = true; misses = 0; }); } catch (Throwable t) { return; }
-            AndroidUtilities.runOnUIThread(() -> {
-                if (!running || my != seq || answered[0] || web == null) return;
-                if (ep != navEpoch) return; // the page changed meanwhile
-                misses++;
-                PriveDebugLog.log("web(" + tag + "): renderer did not answer (" + misses + ")");
-                if (misses >= 2) {
+            long now = SystemClock.elapsedRealtime();
+            if (probeSentAt == 0) {
+                final int my = ++probeSeq;
+                final long sent = now;
+                probeSentAt = sent;
+                try {
+                    web.evaluateJavascript("1", v -> {
+                        if (my != probeSeq) return;
+                        long took = SystemClock.elapsedRealtime() - sent;
+                        if (took > 3000) PriveDebugLog.log("web(" + tag + "): renderer busy, answered after " + took + " ms");
+                        probeSentAt = 0;
+                    });
+                } catch (Throwable t) { probeSentAt = 0; return; }
+            } else {
+                long waited = now - probeSentAt;
+                long limit = loading ? HUNG_LOAD_MS : HUNG_MS;
+                if (waited >= limit) {
+                    PriveDebugLog.log("web(" + tag + "): renderer hung, no answer for " + waited + " ms (loading=" + loading + ")");
+                    probeSentAt = 0; probeSeq++;
                     if (Build.VERSION.SDK_INT >= 29) terminate(web.getWebViewRenderProcess());
                     else act.recreate();
+                    return;
                 }
-            }, ANSWER);
+            }
             AndroidUtilities.runOnUIThread(this, PERIOD);
         }
     };
@@ -78,11 +103,11 @@ public final class PriveWebHealth {
         } catch (Throwable t) { terminated = false; }
     }
 
-    public void start() { if (running) return; running = true; misses = 0; AndroidUtilities.runOnUIThread(tick, 2500); }
+    /** Back on screen: an old outstanding probe is not counted (the time in the background is not a hang). */
+    public void start() { if (running) return; running = true; probeSentAt = 0; probeSeq++; AndroidUtilities.runOnUIThread(tick, 2500); }
 
-    public void stop() { running = false; seq++; AndroidUtilities.cancelRunOnUIThread(tick); }
+    public void stop() { running = false; seq++; probeSentAt = 0; probeSeq++; AndroidUtilities.cancelRunOnUIThread(tick); }
 
-    /** WebViewClient.onRenderProcessGone: drop the dead page and rebuild the screen (a few times a minute at most, then close it). */
     public static boolean onGone(Activity act, WebView view, android.webkit.RenderProcessGoneDetail d, String tag) {
         boolean crash = d != null && Build.VERSION.SDK_INT >= 26 && d.didCrash();
         PriveDebugLog.log("web(" + tag + "): renderer gone crash=" + crash + ", rebuilding the screen");

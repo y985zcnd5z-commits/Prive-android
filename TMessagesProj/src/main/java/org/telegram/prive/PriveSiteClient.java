@@ -79,6 +79,64 @@ public final class PriveSiteClient {
         this.manifest = m;
         Uri o = Uri.parse(m.origin);
         this.account = o.getHost() + (o.getPort() > 0 ? ":" + o.getPort() : "");
+        PriveSiteManifest.rememberAuthHeader(m.auth, m.origin); // t289: the manifest request sends the same header
+    }
+
+    // t289 full-native: no sign-in loops. An address that answers 401 although the session is good (it doesn't read the native
+    // session yet) is remembered and opens on the web from then on; at most one Sign in with Prive per 60 s per website.
+    private static final long SIGN_IN_COOLDOWN = 60_000;
+    private static final Map<String, Long> lastSignInAt = new HashMap<>(), lastSignInFailedAt = new HashMap<>();
+    private static final java.util.Set<String> rejectedPaths = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    public static final String NOT_IN_APP = "This part of the website opens on the web for now.";
+
+    private boolean signedInRecently() {
+        synchronized (lastSignInAt) { Long t = lastSignInAt.get(account); return t != null && System.currentTimeMillis() - t < SIGN_IN_COOLDOWN; }
+    }
+
+    /** t289: the stored session still works (auth.me answers 200 with it). */
+    private boolean sessionStillValid() {
+        String t = token(), mePath = path(auth().opt("me"));
+        if (t == null || mePath == null) return false;
+        String u = url(mePath);
+        if (u == null) return false;
+        try {
+            Object[] r = raw("GET", u, null, t);
+            JSONObject j = (JSONObject) r[1];
+            if ((Integer) r[0] == 200 && j.optBoolean("ok", true)) { if (me == null) me = j; return true; }
+        } catch (SiteError ignore) {}
+        return false;
+    }
+
+    /** t289: a 401 on url. true = sign in again once and retry; false = the address doesn't take the native session (-> web). */
+    private boolean shouldRetrySignIn(String url) {
+        String key = account + Uri.parse(url).getPath();
+        if (rejectedPaths.contains(key)) return false;
+        boolean good = signedInRecently() || sessionStillValid();
+        if (good) { rejectedPaths.add(key); PriveDebugLog.log("siteapp: " + Uri.parse(url).getPath() + " refuses the app session -> web"); return false; }
+        return true;
+    }
+
+    private void reject(String url) { rejectedPaths.add(account + Uri.parse(url).getPath()); }
+
+    /** t289: the stored website session for host[:port] (used by the manifest request), null when none / expired. */
+    static String storedToken(String account) {
+        long exp = prefs().getLong("exp." + account, 0);
+        if (exp != 0 && exp < System.currentTimeMillis()) return null;
+        String s = prefs().getString("tok." + account, null);
+        if (s == null) return null;
+        try {
+            byte[] all = Base64.decode(s, Base64.NO_WRAP);
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, all, 0, 12));
+            return new String(c.doFinal(all, 12, all.length - 12), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static void dropStoredToken(String account) {
+        prefs().edit().remove("tok." + account).remove("exp." + account).apply();
+        synchronized (clients) { for (PriveSiteClient c : clients.values()) if (c.account.equals(account)) c.me = null; }
     }
 
     public JSONObject me() { return me; }
@@ -99,20 +157,7 @@ public final class PriveSiteClient {
         return g.generateKey();
     }
 
-    private String token() {
-        long exp = prefs().getLong("exp." + account, 0);
-        if (exp != 0 && exp < System.currentTimeMillis()) return null;
-        String s = prefs().getString("tok." + account, null);
-        if (s == null) return null;
-        try {
-            byte[] all = Base64.decode(s, Base64.NO_WRAP);
-            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, all, 0, 12));
-            return new String(c.doFinal(all, 12, all.length - 12), StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            return null;
-        }
-    }
+    private String token() { return storedToken(account); }
 
     private void storeToken(String t, long expiresAt) {
         try {
@@ -129,8 +174,10 @@ public final class PriveSiteClient {
     }
 
     public void signOut() {
+        boolean had = prefs().contains("tok." + account);
         me = null;
         prefs().edit().remove("tok." + account).remove("exp." + account).apply();
+        if (had) PriveSiteManifest.sessionChanged(manifest.origin); // t289: back to the public manifest
     }
 
     // ---- sign-in ----
@@ -146,6 +193,7 @@ public final class PriveSiteClient {
                 return;
             } catch (SiteError e) {
                 if (e.status == 401 && attempt == 0) { signOut(); continue; }
+                if (e.status == 401) throw new SiteError(true, 401, "The website did not accept the app sign-in."); // t289: no further sign-in
                 throw e;
             }
         }
@@ -154,6 +202,23 @@ public final class PriveSiteClient {
     private void signIn() throws SiteError {
         synchronized (signLock) {
             if (token() != null) return;
+            // t289: never more than one Sign in with Prive per minute for a website (a refused or repeated sign-in = web page)
+            synchronized (lastSignInAt) {
+                Long f = lastSignInFailedAt.get(account);
+                if (f != null && System.currentTimeMillis() - f < SIGN_IN_COOLDOWN) throw new SiteError(true, 0, "The website did not accept the app sign-in.");
+            }
+            if (signedInRecently()) { PriveDebugLog.log("siteapp: sign-in again within a minute refused (no loop)"); throw new SiteError(true, 0, "The website did not accept the app sign-in."); }
+            try { signInOnce(); } catch (SiteError e) {
+                if (e.status != 0 || e.needsWeb) synchronized (lastSignInAt) { lastSignInFailedAt.put(account, System.currentTimeMillis()); }
+                throw e;
+            }
+            synchronized (lastSignInAt) { lastSignInAt.put(account, System.currentTimeMillis()); lastSignInFailedAt.remove(account); }
+            PriveSiteManifest.sessionChanged(manifest.origin); // t289: the website may now send this account's manifest
+        }
+    }
+
+    private void signInOnce() throws SiteError {
+        {
             Object exchange = auth().opt("exchange");
             String exchangePath = path(exchange);
             String target = exchangePath == null || exchangePath.isEmpty() ? null : url(exchangePath);
@@ -226,9 +291,11 @@ public final class PriveSiteClient {
         if (u == null) throw new SiteError(false, 400, "Address outside this website");
         Object[] r = raw(method, u, body, token());
         if ((Integer) r[0] == 401 && signInIfNeeded) {
+            if (!shouldRetrySignIn(u)) throw new SiteError(true, 401, NOT_IN_APP);
             signOut();
             ready();
             r = raw(method, u, body, token());
+            if ((Integer) r[0] == 401) { reject(u); throw new SiteError(true, 401, NOT_IN_APP); }
         }
         int status = (Integer) r[0];
         JSONObject json = (JSONObject) r[1];
@@ -237,6 +304,94 @@ public final class PriveSiteClient {
     }
 
     public JSONObject request(String method, String path, JSONObject body) throws SiteError { return request(method, path, body, true); }
+
+    /**
+     * t289: GET of a native host page (Home, City, Profile, Chats, Account) by absolute address on this website. Signed in when
+     * possible; public pages still load without a website session (the GET goes out unsigned and the website decides).
+     * Returns {status, json}; status 0 = offline. Never signs in again from a refused page more than once.
+     */
+    public Object[] getSigned(String absUrl) {
+        if (absUrl == null || !PriveSiteManifest.sameSite(absUrl, manifest.origin)) return new Object[]{400, new JSONObject()};
+        boolean canSign = true;
+        try { ready(); } catch (SiteError e) {
+            if (e.status == 0 && !e.needsWeb) return new Object[]{0, new JSONObject()};
+            PriveDebugLog.log("siteapp: signed GET without session");
+            canSign = false;
+        }
+        try {
+            Object[] r = raw("GET", absUrl, null, canSign ? token() : null);
+            if ((Integer) r[0] == 401 && canSign) {
+                if (!shouldRetrySignIn(absUrl)) return r;
+                signOut();
+                try { ready(); } catch (SiteError e) { return r; }
+                r = raw("GET", absUrl, null, token());
+                if ((Integer) r[0] == 401) reject(absUrl);
+            }
+            return r;
+        } catch (SiteError e) {
+            return new Object[]{0, new JSONObject()};
+        }
+    }
+
+    /** t289 (M5 form photo): multipart POST of one file (+ extra text fields) to path. 401 -> sign in once more (no loop). */
+    public JSONObject upload(String path, String field, byte[] data, String filename, String mime, JSONObject fields) throws SiteError {
+        ready();
+        String u = url(path);
+        if (u == null) throw new SiteError(false, 400, "Address outside this website");
+        Object[] r = rawMultipart(u, field, data, filename, mime, fields, token());
+        if ((Integer) r[0] == 401) {
+            if (!shouldRetrySignIn(u)) throw new SiteError(true, 401, NOT_IN_APP);
+            signOut();
+            ready();
+            r = rawMultipart(u, field, data, filename, mime, fields, token());
+            if ((Integer) r[0] == 401) { reject(u); throw new SiteError(true, 401, NOT_IN_APP); }
+        }
+        int status = (Integer) r[0];
+        JSONObject json = (JSONObject) r[1];
+        if (status < 200 || status >= 300 || json.optBoolean("ok", true) == false) throw new SiteError(false, status == 200 ? 400 : status, PriveSiteJson.errorText(json));
+        return json;
+    }
+
+    private Object[] rawMultipart(String url, String field, byte[] data, String filename, String mime, JSONObject fields, String token) throws SiteError {
+        HttpURLConnection c = null;
+        String boundary = "PriveBoundary" + Long.toHexString(System.nanoTime());
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(60000);
+            c.setUseCaches(false);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Accept", "application/json");
+            c.setRequestProperty("X-Prive-App-API", String.valueOf(PriveSiteManifest.SUPPORTED_API));
+            c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+            JSONObject a = auth();
+            if (token != null) {
+                String header = a.optString("header", "Authorization");
+                String scheme = a.has("scheme") ? a.optString("scheme") : ("authorization".equalsIgnoreCase(header) ? "Bearer " : "");
+                c.setRequestProperty(header, scheme + token);
+            }
+            JSONObject wh = a.optJSONObject("write_headers");
+            if (wh != null) for (Iterator<String> it = wh.keys(); it.hasNext(); ) { String k = it.next(); c.setRequestProperty(k, wh.optString(k)); }
+            try (OutputStream os = c.getOutputStream()) {
+                if (fields != null) for (Iterator<String> it = fields.keys(); it.hasNext(); ) {
+                    String k = it.next();
+                    os.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + k + "\"\r\n\r\n" + fields.optString(k) + "\r\n").getBytes(StandardCharsets.UTF_8));
+                }
+                os.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + field + "\"; filename=\"" + filename + "\"\r\nContent-Type: " + mime + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                os.write(data);
+                os.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+            }
+            int status = c.getResponseCode();
+            JSONObject json = PriveNativeApi.readJson(status >= 400 ? c.getErrorStream() : c.getInputStream());
+            PriveDebugLog.log("siteapp: POST (upload) " + Uri.parse(url).getPath() + " " + status);
+            return new Object[]{status, json};
+        } catch (Exception e) {
+            throw new SiteError(false, 0, null);
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
 
     private Object[] raw(String method, String url, JSONObject body, String token) throws SiteError {
         HttpURLConnection c = null;
