@@ -65,6 +65,7 @@ public class PriveNativeSitePanel extends PriveNativeSiteView.Screen {
         addView(scroll, 0, new LayoutParams(-1, -1));
         scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> updateBar());
         back.setVisibility(account ? GONE : VISIBLE);
+        roundBack = !account;
         applyInsets();
         applyTheme();
     }
@@ -79,7 +80,7 @@ public class PriveNativeSitePanel extends PriveNativeSiteView.Screen {
         FrameLayout.LayoutParams tl = (FrameLayout.LayoutParams) title.getLayoutParams();
         tl.leftMargin = isAccount ? dp(16) : dp(56);
         title.setLayoutParams(tl);
-        scroll.setPadding(0, host.topInset + dp(56), 0, host.bottomInset);
+        scroll.setPadding(0, host.topInset + (isAccount ? dp(4) : dp(52)), 0, host.bottomInset); // t290: no title bar
     }
 
     @Override void applyTheme() {

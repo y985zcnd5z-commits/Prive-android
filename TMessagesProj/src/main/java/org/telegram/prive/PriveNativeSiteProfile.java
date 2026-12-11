@@ -580,7 +580,8 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
         int y = scroll.getScrollY();
         float t = hasCover ? Math.max(0f, Math.min(1f, (y - dp(300)) / (float) dp(80))) : 1f;
         int a = Math.round(0xEE * t);
-        bar.setBackgroundColor((bg(host.dark) & 0x00FFFFFF) | (a << 24));
+        bar.setBackgroundColor(0); // t290: no title bar; only a page-colour backdrop under the status bar once the cover has scrolled away
+        statusBg.setBackgroundColor((bg(host.dark) & 0x00FFFFFF) | (a << 24));
         title.setAlpha(t);
         title.setTextColor(text(host.dark));
         boolean under = hasCover && t < 0.5f;

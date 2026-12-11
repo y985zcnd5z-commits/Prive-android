@@ -202,6 +202,9 @@ public final class PriveWelcomeHooks {
         AndroidUtilities.runOnUIThread(once, 6000); // offline: the flow still moves on (in the chosen language)
     }
 
+    /** t290: the native Home header's sun/moon button. */
+    public static void setAppTheme(boolean dark) { applyTheme(dark); }
+
     private static void applyTheme(boolean dark) {
         PriveConfig.setTheme(dark ? "noir" : "light");
         try {

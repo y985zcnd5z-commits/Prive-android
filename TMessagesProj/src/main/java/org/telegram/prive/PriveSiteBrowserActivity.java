@@ -473,8 +473,15 @@ public class PriveSiteBrowserActivity extends Activity {
 
     /** A native website screen's web fallback / "Open on website": load it here. */
     public void loadFromNative(String url) {
-        if (webView != null) webView.loadUrl(url);
+        if (webView != null) {
+            try { nativeBaseIdx = webView.copyBackForwardList().getCurrentIndex(); } catch (Throwable t) { nativeBaseIdx = -1; }
+            webView.loadUrl(url);
+        }
     }
+
+    /** t3217 (b28): history index of the page the web view showed when a native screen sent the user to the web; Back from the first
+     *  page loaded that way returns to the native screen (as on iPhone) instead of the website's own web home. */
+    private int nativeBaseIdx = -1;
 
     private static final String ROUTE_JS = "(function(){if(window.__priveRoute)return;window.__priveRoute=1;document.addEventListener('click',function(e){" +
             "var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a||a.target==='_blank'||!window.PriveSiteRoute)return;" +
@@ -840,6 +847,12 @@ public class PriveSiteBrowserActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        try {
+            PriveNativeSiteView nv = PriveNativeSite.find(this);
+            if (nv != null && nv.getVisibility() == View.VISIBLE && !nv.onAccount && nv.pop()) return; // a native screen is showing: Back closes it
+            if (nv != null && nv.suspended && nativeBaseIdx >= 0 && webView != null
+                    && webView.copyBackForwardList().getCurrentIndex() <= nativeBaseIdx + 1 && nv.resumeFromWeb()) { nativeBaseIdx = -1; return; }
+        } catch (Throwable ignore) { }
         if (webView != null && webView.canGoBack()) webView.goBack(); else dismiss();
     }
 

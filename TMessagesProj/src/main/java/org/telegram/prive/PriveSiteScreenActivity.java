@@ -117,16 +117,31 @@ public class PriveSiteScreenActivity extends PriveNativeActivity {
         start();
     }
 
+    private boolean big290;
+    private TextView bigTitle;
+
+    @Override protected void setScreenTitle(String t) {
+        super.setScreenTitle(t);
+        if (bigTitle != null) { bigTitle.setText(t == null ? "" : t); bigTitle.setVisibility(t == null || t.isEmpty() ? View.GONE : View.VISIBLE); }
+    }
+
     private void start() {
         client = PriveSiteClient.client(manifest);
         kind = screen.optString("kind");
         filterId = params.get("filter");
         if (filterId == null && screen.has("initial_filter")) filterId = screen.optString("initial_filter");
         applyColors();
+        big290 = !"thread".equals(kind); // t290: see-through bar without title or globe, big page title in the page (conversations keep the bar title)
+        if (big290) {
+            titleView.setVisibility(View.INVISIBLE);
+            bigTitle = PriveNativeUi.label(this, "", 28, PriveNativeUi.text(), true);
+            bigTitle.setPadding(dp(20), dp(2), dp(20), dp(10));
+        }
         String t = screen.optString("title", "");
         setScreenTitle(t.contains("{") ? "" : t);
-        if (webUrl() != null) { rightButton.setVisibility(View.VISIBLE); rightButton.setOnClickListener(v -> openWebPressed()); }
+        if (!big290 && webUrl() != null) { rightButton.setVisibility(View.VISIBLE); rightButton.setOnClickListener(v -> openWebPressed()); }
         if (isList()) buildFixedTop();
+        if (big290 && isList()) root.addView(bigTitle, 1);
         if ("thread".equals(kind) && screen.optJSONObject("reply") != null) buildComposer();
         if ("thread".equals(kind)) buildThreadBar();
         reload();
@@ -1476,6 +1491,7 @@ public class PriveSiteScreenActivity extends PriveNativeActivity {
         if (!loaded) { if (errorText != null) renderError(); return; }
         int y = scroll.getScrollY();
         body.removeAllViews();
+        if (big290 && bigTitle != null && !isList()) { if (bigTitle.getParent() != null) ((android.view.ViewGroup) bigTitle.getParent()).removeView(bigTitle); body.addView(bigTitle); }
         if ("hub".equals(kind)) renderHub();
         else if (isList()) renderCollection();
         else if ("form".equals(kind)) renderForm();
@@ -1488,5 +1504,9 @@ public class PriveSiteScreenActivity extends PriveNativeActivity {
     protected void applyColors() {
         super.applyColors();
         styleFixedTop();
+        if (big290) {
+            ((View) titleView.getParent()).setBackgroundColor(PriveNativeUi.bg());
+            if (bigTitle != null) { bigTitle.setTextColor(PriveNativeUi.text()); bigTitle.setBackgroundColor(isList() ? PriveNativeUi.bar() : 0); }
+        }
     }
 }

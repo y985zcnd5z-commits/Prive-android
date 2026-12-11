@@ -278,6 +278,17 @@ public class PriveNativeSiteView extends FrameLayout {
         return true;
     }
 
+    /** Back from a web page a native screen opened ("Chat", "Open on website", search...): show that native screen again. */
+    boolean resumeFromWeb() {
+        if (stack.isEmpty() || !suspended) return false;
+        suspended = false;
+        setVisibility(VISIBLE);
+        Screen top = stack.get(stack.size() - 1);
+        top.setVisibility(VISIBLE); top.setActive(true);
+        PriveDebugLog.log("nativesite: back from web -> " + top.logName());
+        return true;
+    }
+
     void backToHome() {
         leaveAccount();
         wantAccount = false;
@@ -487,6 +498,7 @@ public class PriveNativeSiteView extends FrameLayout {
                     break;
                 }
                 case "search": c.drawCircle(cx - s * 0.06f, cy - s * 0.06f, s * 0.28f, p); c.drawLine(cx + s * 0.16f, cy + s * 0.16f, cx + s * 0.36f, cy + s * 0.36f, p); break;
+                case "up": path.moveTo(cx - s * 0.28f, cy + s * 0.12f); path.lineTo(cx, cy - s * 0.16f); path.lineTo(cx + s * 0.28f, cy + s * 0.12f); c.drawPath(path, p); break;
                 case "down": path.moveTo(cx - s * 0.28f, cy - s * 0.12f); path.lineTo(cx, cy + s * 0.16f); path.lineTo(cx + s * 0.28f, cy - s * 0.12f); c.drawPath(path, p); break;
                 case "calendar": {
                     p.setStrokeWidth(s * 0.085f);
@@ -674,6 +686,20 @@ public class PriveNativeSiteView extends FrameLayout {
         int columns = 2;
         boolean active = true;
         final List<Card> attached = new ArrayList<>();
+        // t290 (iPhone 290 port): website look, full screen. No app title bar / globe / Messages button; content under the status bar
+        // with a page-colour backdrop under the clock; the site's own header (data.header), filters that re-read the page (?param=value),
+        // a real search field, floating buttons (data.floating) and scroll-to-top (data.scroll_top).
+        final View statusBg;
+        final LinearLayout floatBox;
+        final Icon topBtn;
+        final java.util.LinkedHashMap<String, String> query = new java.util.LinkedHashMap<>();
+        String searchQ = "";
+        final List<Object[]> cardRows = new ArrayList<>();
+        int headerRows;
+        boolean scrollTopOn, roundBack;
+        JSONArray floating;
+        boolean isHome() { return slug == null; }
+        boolean isCity() { return slug != null && !slug.startsWith("profile:") && !"account".equals(slug) && !"chats".equals(slug); }
 
         Screen(PriveNativeSiteView host, String slug) {
             super(host.getContext());
@@ -737,7 +763,26 @@ public class PriveNativeSiteView extends FrameLayout {
             globe.setContentDescription("Open on website");
             back.setOnClickListener(v -> host.pop());
             globe.setOnClickListener(v -> host.openWeb(webUrl, "globe"));
+            statusBg = new View(c);
+            addView(statusBg, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
             addView(bar, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+            title.setVisibility(GONE); globe.setVisibility(GONE); msg.setVisibility(GONE); // t290: no title bar, no globe, no Messages button
+            roundBack = slug != null;
+            floatBox = new LinearLayout(c);
+            floatBox.setOrientation(LinearLayout.VERTICAL);
+            floatBox.setGravity(Gravity.END);
+            topBtn = new Icon(c, "up", 0);
+            topBtn.setContentDescription("Back to top");
+            topBtn.setVisibility(GONE);
+            topBtn.setOnClickListener(v -> { list.stopScroll(); glm.scrollToPositionWithOffset(0, 0); topBtn.setVisibility(GONE); PriveDebugLog.log("nativesite: back to top"); });
+            addView(floatBox, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.BOTTOM));
+            list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+                @Override public void onScrolled(RecyclerView rv, int dx, int dy) {
+                    if (!scrollTopOn) return;
+                    boolean show = rv.computeVerticalScrollOffset() > dp(600);
+                    if (show != (topBtn.getVisibility() == VISIBLE)) topBtn.setVisibility(show ? VISIBLE : GONE);
+                }
+            });
             error = text(c, "", 15, false, 0, 0, false);
             error.setGravity(Gravity.CENTER);
             error.setVisibility(GONE);
@@ -761,13 +806,27 @@ public class PriveNativeSiteView extends FrameLayout {
             tl.leftMargin = slug == null ? dp(16) : dp(56);
             tl.rightMargin = msg != null && msg.getVisibility() == VISIBLE ? dp(108) : dp(56);
             title.setLayoutParams(tl);
-            list.setPadding(0, host.topInset + barH, 0, host.bottomInset);
+            back.setVisibility(roundBack ? VISIBLE : GONE);
+            FrameLayout.LayoutParams sl = (FrameLayout.LayoutParams) statusBg.getLayoutParams();
+            sl.height = host.topInset;
+            statusBg.setLayoutParams(sl);
+            list.setPadding(0, host.topInset + (roundBack ? dp(52) : dp(4)), 0, host.bottomInset + dp(72));
+            FrameLayout.LayoutParams fl = (FrameLayout.LayoutParams) floatBox.getLayoutParams();
+            fl.bottomMargin = host.bottomInset + dp(14);
+            fl.rightMargin = dp(16);
+            floatBox.setLayoutParams(fl);
         }
 
         void applyTheme() {
             boolean d = host.dark;
             setBackgroundColor(bg(d));
-            bar.setBackgroundColor((bg(d) & 0x00FFFFFF) | 0xEE000000);
+            bar.setBackgroundColor(0);
+            statusBg.setBackgroundColor((bg(d) & 0x00FFFFFF) | 0xEE000000);
+            topBtn.color = text(d); topBtn.invalidate();
+            android.graphics.drawable.GradientDrawable tb = new android.graphics.drawable.GradientDrawable();
+            tb.setShape(android.graphics.drawable.GradientDrawable.OVAL); tb.setColor(field(d)); tb.setStroke(dp(1), line(d));
+            topBtn.setBackground(tb); topBtn.setPadding(dp(13), dp(13), dp(13), dp(13));
+            buildFloating();
             title.setTextColor(text(d));
             back.color = text(d); back.invalidate();
             globe.color = text(d); globe.invalidate();
@@ -785,7 +844,13 @@ public class PriveNativeSiteView extends FrameLayout {
         }
 
         void load() {
-            final String ep = PriveNativeSite.endpoint(host.manifest, slug == null ? "home" : "city", slug);
+            String ep0 = PriveNativeSite.endpoint(host.manifest, slug == null ? "home" : "city", slug);
+            if (ep0 != null && !query.isEmpty()) {
+                StringBuilder qs = new StringBuilder();
+                for (java.util.Map.Entry<String, String> e : query.entrySet()) qs.append(qs.length() == 0 ? (ep0.contains("?") ? "&" : "?") : "&").append(Uri.encode(e.getKey())).append('=').append(Uri.encode(e.getValue()));
+                ep0 = ep0 + qs;
+            }
+            final String ep = ep0;
             webUrl = PriveNativeSite.webUrl(host.manifest, slug == null ? "home" : "city", slug);
             if (webUrl == null && slug == null) webUrl = host.manifest.origin + "/";
             error.setVisibility(GONE);
@@ -814,6 +879,10 @@ public class PriveNativeSiteView extends FrameLayout {
         void build(JSONObject data) {
             rows.clear();
             int n = 0, v = 0;
+            JSONObject header = data.optJSONObject("header");
+            floating = data.optJSONArray("floating");
+            scrollTopOn = data.optBoolean("scroll_top", false);
+            if (header != null) rows.add(new Object[]{"siteHeader", header, 0});
             if (slug == null) {
                 screenTitle = data.optString("title", "Website");
                 JSONArray secs = data.optJSONArray("sections");
@@ -843,11 +912,101 @@ public class PriveNativeSiteView extends FrameLayout {
                 JSONArray items = data.optJSONArray("profiles");
                 for (int k = 0; items != null && k < items.length(); k++) { JSONObject p = items.optJSONObject(k); if (p == null) continue; rows.add(new Object[]{"card", p, k}); n++; if (isVideo(p)) v++; }
             }
+            cardRows.clear();
+            headerRows = 0;
+            for (Object[] r : rows) if ("card".equals(r[0])) cardRows.add(r); else headerRows++;
+            boolean hasBackRow = false;
+            for (Object[] r : rows) if ("back".equals(r[0])) hasBackRow = true;
+            roundBack = slug != null && !hasBackRow; // the site's own back link replaces the round button
+            applyInsets();
+            buildFloating();
+            if (!searchQ.isEmpty()) { rows.subList(headerRows, rows.size()).clear(); rows.addAll(filtered()); }
             columns = Math.max(1, Math.min(4, hints.optInt("columns", 2)));
             glm.setSpanCount(columns);
             title.setText(screenTitle);
             PriveDebugLog.log("nativesite: " + logName() + " loaded, " + rows.size() + " rows, " + n + " profiles (" + v + " video)");
             adapter.notifyDataSetChanged();
+        }
+
+        List<Object[]> filtered() {
+            List<Object[]> out = new ArrayList<>();
+            String q = searchQ.trim().toLowerCase(java.util.Locale.ROOT);
+            int k = 0;
+            for (Object[] r : cardRows) {
+                JSONObject p = (JSONObject) r[1];
+                String hay = (p.optString("name") + " " + p.optString("country") + " " + p.optString("subtitle") + " " + p.optString("meta") + " " + p.optString("city")).toLowerCase(java.util.Locale.ROOT);
+                if (q.isEmpty() || hay.contains(q)) out.add(new Object[]{"card", p, k++});
+            }
+            return out;
+        }
+
+        void applySearch(String q) {
+            searchQ = q == null ? "" : q;
+            int old = rows.size() - headerRows;
+            rows.subList(headerRows, rows.size()).clear();
+            List<Object[]> f = filtered();
+            rows.addAll(f);
+            adapter.notifyItemRangeRemoved(headerRows, old);
+            adapter.notifyItemRangeInserted(headerRows, f.size());
+        }
+
+        void setQuery(String param, String value, String why) {
+            if (param == null || param.isEmpty()) return;
+            if (value == null || value.isEmpty()) query.remove(param); else query.put(param, value);
+            PriveDebugLog.log("nativesite: " + why + " " + param + "=" + (value == null ? "" : value) + " -> re-read");
+            load();
+        }
+
+        void buildFloating() {
+            if (floatBox == null) return;
+            floatBox.removeAllViews();
+            boolean d = host.dark;
+            for (int i = 0; floating != null && i < floating.length(); i++) {
+                final JSONObject f = floating.optJSONObject(i);
+                if (f == null) continue;
+                LinearLayout b = new LinearLayout(getContext());
+                b.setGravity(Gravity.CENTER_VERTICAL);
+                b.setPadding(dp(14), 0, dp(16), 0);
+                b.setBackground(goldFill(dp(22)));
+                b.setElevation(dp(4));
+                b.addView(new Icon(getContext(), "chat", INK), new LinearLayout.LayoutParams(dp(18), dp(18)));
+                TextView t = text(getContext(), f.optString("label"), 13, true, INK, 0, false);
+                LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2); tl.leftMargin = dp(8);
+                b.addView(t, tl);
+                b.setContentDescription(f.optString("label"));
+                b.setOnClickListener(v -> openFloating(f));
+                LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-2, dp(44)); bl.topMargin = dp(10);
+                floatBox.addView(b, bl);
+            }
+            if (topBtn.getParent() != null) ((ViewGroup) topBtn.getParent()).removeView(topBtn);
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(dp(44), dp(44)); tl.topMargin = dp(10);
+            floatBox.addView(topBtn, 0, tl);
+            if (!scrollTopOn) topBtn.setVisibility(GONE);
+        }
+
+        void openFloating(JSONObject f) {
+            JSONObject o = f.optJSONObject("open");
+            if (o == null) return;
+            String chat = o.optString("chat", "");
+            if (!chat.isEmpty()) {
+                try {
+                    for (PriveWebsiteChats.Chat ch : PriveWebsiteChats.visible()) if (chat.equals(ch.id)) { PriveDebugLog.log("nativesite: floating " + f.optString("label") + " -> website chat"); PriveChatListHooks.openWebsiteChat(getContext(), ch); return; }
+                } catch (Throwable ignore) { }
+            }
+            host.openWeb(resolve(o.optString("web", null)), "floating " + f.optString("label"));
+        }
+
+        void pickFrom(View anchor, JSONArray opts, java.util.function.Consumer<JSONObject> done) {
+            if (opts == null || opts.length() == 0) return;
+            android.widget.PopupMenu pm = new android.widget.PopupMenu(getContext(), anchor);
+            for (int i = 0; i < opts.length(); i++) { JSONObject o = opts.optJSONObject(i); if (o != null) pm.getMenu().add(0, i, i, (o.optBoolean("selected") ? "✓ " : "") + o.optString("label")); }
+            pm.setOnMenuItemClickListener(mi -> { done.accept(opts.optJSONObject(mi.getItemId())); return true; });
+            pm.show();
+        }
+
+        static String selectedLabel(JSONArray opts, String dflt) {
+            for (int i = 0; opts != null && i < opts.length(); i++) { JSONObject o = opts.optJSONObject(i); if (o != null && o.optBoolean("selected")) return o.optString("label", dflt); }
+            return dflt;
         }
 
         static boolean isVideo(JSONObject p) { JSONObject m = p.optJSONObject("media"); return m != null && "video".equals(m.optString("kind")) && m.optString("video", "").length() > 0; }
@@ -862,7 +1021,7 @@ public class PriveNativeSiteView extends FrameLayout {
 
         void updateVideos() {
             int playing = 0;
-            int top = host.topInset + dp(56), bottom = getHeight() - host.bottomInset;
+            int top = host.topInset, bottom = getHeight() - host.bottomInset;
             for (Card c : attached) {
                 if (!c.hasVideo()) continue;
                 int t = c.getTop() + c.cardTop(), b = t + c.cardHeight();
@@ -951,28 +1110,105 @@ public class PriveNativeSiteView extends FrameLayout {
                     col.addView(text(c, s.optString("eyebrow"), 9.5f, false, goldText(d), 1.9f, true));
                     col.addView(text(c, s.optString("title"), 19.5f, true, text(d), 0, false), lp(-1, -2, 6));
                     break;
+                case "siteHeader": {
+                    col.setPadding(0, dp(8), 0, 0);
+                    LinearLayout row = new LinearLayout(c);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    JSONObject logo = s.optJSONObject("logo");
+                    TextView lg = text(c, logo != null ? logo.optString("text", "") : "", 18, true, goldText(d), 0, false);
+                    row.addView(lg, new LinearLayout.LayoutParams(0, -2, 1f));
+                    if (s.optBoolean("theme")) {
+                        TextView th = text(c, d ? "☀" : "☾", 16, false, text(d), 0, false);
+                        th.setGravity(Gravity.CENTER);
+                        th.setBackground(rounded(field(d), dp(18), line(d)));
+                        th.setContentDescription(d ? "Day theme" : "Night theme");
+                        th.setOnClickListener(v -> { PriveDebugLog.log("nativesite: header theme -> " + (d ? "day" : "night")); PriveWelcomeHooks.setAppTheme(!d); for (int k = 1; k <= 4; k++) host.postDelayed(host::requestLayout, 250L * k); }); // the native pages re-check the theme on layout
+                        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(dp(36), dp(36)); l.leftMargin = dp(8);
+                        row.addView(th, l);
+                    }
+                    JSONObject coins = s.optJSONObject("coins");
+                    if (coins != null) {
+                        TextView cp = text(c, coins.optString("label") + "  +", 13, true, INK, 0, false);
+                        cp.setGravity(Gravity.CENTER);
+                        cp.setPadding(dp(12), 0, dp(12), 0);
+                        cp.setBackground(goldFill(dp(18)));
+                        final JSONObject co = coins.optJSONObject("open");
+                        cp.setOnClickListener(v -> host.openWeb(resolve(co != null ? co.optString("web", null) : null), "header coins"));
+                        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, dp(36)); l.leftMargin = dp(8);
+                        row.addView(cp, l);
+                    }
+                    final JSONObject lang = s.optJSONObject("language");
+                    if (lang != null) {
+                        TextView lp2 = text(c, lang.optString("label", "EN"), 12, true, text(d), 0, false);
+                        lp2.setGravity(Gravity.CENTER);
+                        lp2.setPadding(dp(10), 0, dp(10), 0);
+                        lp2.setBackground(rounded(field(d), dp(18), line(d)));
+                        lp2.setContentDescription("Language");
+                        lp2.setOnClickListener(v -> pickFrom(v, lang.optJSONArray("options"), o -> setQuery(lang.optString("param", "lang"), o.optString("value"), "language")));
+                        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, dp(36)); l.leftMargin = dp(8);
+                        row.addView(lp2, l);
+                    }
+                    col.addView(row, lp(-1, 40, 0));
+                    break;
+                }
                 case "search": {
                     LinearLayout row = new LinearLayout(c);
                     row.setGravity(Gravity.CENTER_VERTICAL);
                     row.setPadding(dp(14), 0, dp(14), 0);
                     row.setBackground(rounded(field(d), dp(12), line(d)));
                     row.addView(new Icon(c, "search", muted(d)), new LinearLayout.LayoutParams(dp(16), dp(16)));
-                    TextView ph = text(c, s.optString("placeholder"), 14, false, muted(d), 0, false);
-                    LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, -2);
+                    android.widget.EditText ph = new android.widget.EditText(c);
+                    ph.setHint(s.optString("placeholder"));
+                    ph.setHintTextColor(muted(d));
+                    ph.setTextColor(text(d));
+                    ph.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+                    ph.setBackground(null);
+                    ph.setSingleLine(true);
+                    ph.setPadding(0, 0, 0, 0);
+                    ph.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+                    ph.setText(searchQ);
+                    ph.setContentDescription("Search");
+                    ph.addTextChangedListener(new android.text.TextWatcher() {
+                        @Override public void beforeTextChanged(CharSequence a, int b, int cc, int e) { }
+                        @Override public void onTextChanged(CharSequence a, int b, int cc, int e) { }
+                        @Override public void afterTextChanged(android.text.Editable e) { String q = e.toString(); if (!q.equals(searchQ)) { applySearch(q); PriveDebugLog.log("nativesite: search '" + q.length() + " chars' -> " + (rows.size() - headerRows) + " cards"); } }
+                    });
+                    ph.setOnEditorActionListener((v, a, e) -> { AndroidUtilities.hideKeyboard(v); return true; });
+                    LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, -1);
                     pl.leftMargin = dp(8);
                     row.addView(ph, pl);
-                    row.setOnClickListener(v -> host.openWeb(webUrl, "search"));
                     col.addView(row, lp(-1, 46, 0));
                     break;
                 }
                 case "select": {
+                    if (s.optString("eyebrow").length() > 0) col.addView(text(c, s.optString("eyebrow"), 9.5f, false, goldText(d), 1.9f, true), lp(-1, -2, 0));
+                    LinearLayout line2 = new LinearLayout(c);
+                    line2.setGravity(Gravity.CENTER_VERTICAL);
                     LinearLayout row = new LinearLayout(c);
                     row.setGravity(Gravity.CENTER_VERTICAL);
                     row.setPadding(dp(14), 0, dp(14), 0);
                     row.setBackground(rounded(field(d), dp(10), line(d)));
-                    row.addView(text(c, s.optString("label"), 13, true, text(d), 0, false), new LinearLayout.LayoutParams(0, -2, 1f));
+                    final JSONArray opts = s.optJSONArray("options");
+                    String sel = selectedLabel(opts, s.optString("label"));
+                    if (sel.isEmpty()) sel = s.optString("label");
+                    row.addView(text(c, sel, 13, true, text(d), 0, false), new LinearLayout.LayoutParams(0, -2, 1f));
                     row.addView(new Icon(c, "down", goldText(d)), new LinearLayout.LayoutParams(dp(12), dp(12)));
-                    col.addView(row, lp(191, 40, 0));
+                    row.setContentDescription(sel);
+                    final String param = s.optString("param");
+                    if (opts != null && !param.isEmpty()) row.setOnClickListener(v -> pickFrom(v, opts, o -> setQuery(param, o.optString("value"), "select")));
+                    line2.addView(row, new LinearLayout.LayoutParams(dp(191), dp(40)));
+                    final JSONObject act = s.optJSONObject("action");
+                    if (act != null) {
+                        FrameLayout ab = new FrameLayout(c);
+                        ab.setBackground(goldFill(dp(10)));
+                        ab.addView(new Icon(c, "calendar", INK), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+                        ab.setContentDescription(act.optString("label", "More"));
+                        final JSONArray ao = act.optJSONArray("options");
+                        ab.setOnClickListener(v -> pickFrom(v, ao, o -> setQuery(act.optString("param"), o.optString("value"), "select action")));
+                        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(dp(40), dp(40)); al.leftMargin = dp(8);
+                        line2.addView(ab, al);
+                    }
+                    col.addView(line2, lp(-1, 40, s.optString("eyebrow").length() > 0 ? 6 : 0));
                     break;
                 }
                 case "chips": {
@@ -994,7 +1230,9 @@ public class PriveNativeSiteView extends FrameLayout {
                         ch.setPadding(dp(12), 0, dp(12), 0);
                         chips.add(ch);
                         styleChip(ch, it.optBoolean("selected"), d);
-                        ch.setOnClickListener(v -> { for (TextView o : chips) styleChip(o, o == ch, d); });
+                        final String cparam = s.optString("param"), cval = it.optString("value");
+                        ch.setContentDescription(it.optString("label"));
+                        ch.setOnClickListener(v -> { for (TextView o : chips) styleChip(o, o == ch, d); if (!cparam.isEmpty()) setQuery(cparam, cval, "chip"); });
                         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(31));
                         cl.rightMargin = dp(6);
                         row.addView(ch, cl);
@@ -1004,6 +1242,7 @@ public class PriveNativeSiteView extends FrameLayout {
                 }
                 case "pills": {
                     LinearLayout row = new LinearLayout(c);
+                    final String pparam = s.optString("param");
                     JSONArray items = s.optJSONArray("items");
                     for (int i = 0; items != null && i < items.length(); i++) {
                         JSONObject it = items.optJSONObject(i);
@@ -1017,21 +1256,32 @@ public class PriveNativeSiteView extends FrameLayout {
                             v = f;
                             pl = new LinearLayout.LayoutParams(dp(40), dp(40));
                         } else {
-                            SpannableStringBuilder sb = new SpannableStringBuilder(it.optString("label"));
+                            String dot = it.optString("dot", "");
+                            SpannableStringBuilder sb = new SpannableStringBuilder();
+                            if (!dot.isEmpty()) { sb.append("● "); sb.setSpan(new ForegroundColorSpan("red".equals(dot) ? 0xFFE5484D : 0xFF2FBF71), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); }
+                            sb.append(it.optString("label"));
                             String cnt = it.optString("count", "");
                             if (!cnt.isEmpty()) { int st = sb.length() + 2; sb.append("  ").append(cnt); sb.setSpan(new ForegroundColorSpan(goldText(d)), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); }
                             TextView tv = text(c, sb, 13, true, text(d), 0, false);
                             tv.setGravity(Gravity.CENTER);
                             tv.setPadding(dp(16), 0, dp(16), 0);
                             tv.setMinWidth(dp(87));
-                            tv.setBackground(rounded(field(d), dp(20), line(d)));
+                            final boolean on = it.optBoolean("selected");
+                            tv.setBackground(on ? goldFill(dp(20)) : rounded(field(d), dp(20), line(d)));
+                            if (on) tv.setTextColor(INK);
+                            tv.setContentDescription(it.optString("label"));
+                            final String pval = it.optString("value");
+                            if (!pparam.isEmpty() && !pval.isEmpty()) tv.setOnClickListener(x -> setQuery(pparam, on ? "" : pval, "filter"));
                             v = tv;
                             pl = new LinearLayout.LayoutParams(-2, dp(40));
                         }
                         pl.rightMargin = dp(8);
                         row.addView(v, pl);
                     }
-                    col.addView(row, lp(-1, 40, 0));
+                    android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(c);
+                    hs.setHorizontalScrollBarEnabled(false);
+                    hs.addView(row);
+                    col.addView(hs, lp(-1, 40, 0));
                     break;
                 }
                 case "cities": {
