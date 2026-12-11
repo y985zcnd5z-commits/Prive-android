@@ -68,6 +68,8 @@ final class PriveNativeSiteActions {
 
     // ------------------------------------------------------------ sheet
 
+    static int openSheets;
+
     static final class Sheet {
         final FrameLayout root; final LinearLayout card; final PriveNativeSiteView host; final boolean d;
         Sheet(PriveNativeSiteView host, String title, String sub) {
@@ -92,10 +94,16 @@ final class PriveNativeSiteActions {
             if (sub != null && !sub.isEmpty()) { TextView st = text(c, sub, 12.5f, false, muted(d), 0, false); st.setLineSpacing(0, 1.2f); card.addView(st, lp(-1, -2, 6)); }
             root.addView(card, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
             host.addView(root, new FrameLayout.LayoutParams(-1, -1));
+            openSheets++; PriveNativeSiteView.dock("sheet", true); // b29: the dock stays away while a native sheet is open
             card.setTranslationY(dp(300)); card.animate().translationY(0).setDuration(180).start();
         }
         LinearLayout.LayoutParams lp(int w, int h, int top) { LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(w, h); l.topMargin = dp(top); return l; }
-        void close() { if (root.getParent() != null) ((ViewGroup) root.getParent()).removeView(root); }
+        void close() {
+            if (root.getParent() == null) return;
+            ((ViewGroup) root.getParent()).removeView(root);
+            openSheets = Math.max(0, openSheets - 1);
+            if (openSheets == 0) PriveNativeSiteView.dock("sheet", false);
+        }
         void row(String k, String v, boolean strong) {
             Context c = host.getContext();
             LinearLayout r = new LinearLayout(c);

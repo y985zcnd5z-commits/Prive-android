@@ -69,6 +69,7 @@ public class PriveNativeSiteView extends FrameLayout {
             android.view.View f = ((android.view.View) getParent()).findViewWithTag("prive_bottom_fill");
             if (f != null) f.invalidate();
         }
+        if (changed == this) post(() -> dock("refresh", false)); // b29: native <-> web: the dock follows the reasons of what is showing
     }
     // website palette (SITE-MEASUREMENTS.md); the Prive+ dock keeps its own colours
     static int bg(boolean d) { return d ? 0xFF0C0A06 : 0xFFF7F5F0; }
@@ -250,7 +251,24 @@ public class PriveNativeSiteView extends FrameLayout {
         }
     }
 
+    // ---- b29 (Mark 12:58): the dock hides where it would cover content: scroll down = hide, scroll up = show, hidden while a sheet is open ----
+    private int dockAcc; private boolean dockHid;
+    static void dock(String k, boolean hidden) {
+        try { PriveSiteBrowserActivity tab = PriveSiteBrowserActivity.websiteTab(); if (tab != null) tab.nativeDock(k, hidden); } catch (Throwable ignore) {}
+    }
+    /** dy = this scroll step, y = offset now, max = largest offset (same thresholds as the page script prive_dockhide.js). */
+    void dockScroll(int dy, int y, int max) {
+        if (y <= dp(2) || y >= max - dp(4)) { dockAcc = 0; setDockHid(false); return; }
+        if (dy == 0) return;
+        if (dy > 0) dockAcc = dockAcc > 0 ? dockAcc + dy : dy; else dockAcc = dockAcc < 0 ? dockAcc + dy : dy;
+        if (dockAcc >= dp(22) && y > dp(60) && y < max - dp(40)) setDockHid(true);
+        else if (dockAcc <= -dp(10)) setDockHid(false);
+    }
+    void setDockHid(boolean h) { if (h == dockHid) return; dockHid = h; dock("scroll", h); }
+    void dockReset() { dockAcc = 0; dockHid = false; dock("scroll", false); }
+
     void push(Screen s, boolean animated) {
+        dockReset();
         final Screen prev = stack.isEmpty() ? null : stack.get(stack.size() - 1);
         stack.add(s);
         addView(s, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -267,6 +285,7 @@ public class PriveNativeSiteView extends FrameLayout {
 
     boolean pop() {
         if (stack.size() < 2) return false;
+        dockReset();
         final Screen top = stack.remove(stack.size() - 1);
         Screen prev = stack.get(stack.size() - 1);
         top.setActive(false);
@@ -292,6 +311,7 @@ public class PriveNativeSiteView extends FrameLayout {
     }
 
     void backToHome() {
+        dockReset();
         leaveAccount();
         wantAccount = false;
         while (stack.size() > 1) { Screen s = stack.remove(stack.size() - 1); s.setActive(false); removeView(s); }
@@ -435,6 +455,7 @@ public class PriveNativeSiteView extends FrameLayout {
     boolean onAccount;
 
     boolean showAccount() {
+        dockReset();
         if (manifest == null || !PriveNativeSite.hasScreen(manifest, "account", "account")) return false;
         PriveDebugLog.log("nativesite: Account tab, native account");
         for (Screen s : stack) s.setActive(false);
@@ -454,6 +475,7 @@ public class PriveNativeSiteView extends FrameLayout {
     }
 
     void leaveAccount() {
+        dockReset();
         if (account == null) { onAccount = false; return; }
         account.setActive(false);
         account.setVisibility(GONE);
@@ -621,6 +643,29 @@ public class PriveNativeSiteView extends FrameLayout {
                     c.drawRoundRect(new RectF(0, h * 0.15f, w * 0.64f, h * 0.85f), s * 0.12f, s * 0.12f, p);
                     path.moveTo(w * 0.7f, h * 0.42f); path.lineTo(w, h * 0.2f); path.lineTo(w, h * 0.8f); path.lineTo(w * 0.7f, h * 0.58f); path.close();
                     c.drawPath(path, p);
+                    break;
+                }
+                case "group": { // b29: two people (Models' group), filled
+                    p.setStyle(Paint.Style.FILL);
+                    c.drawCircle(cx - s * 0.17f, cy - s * 0.16f, s * 0.17f, p);
+                    c.drawCircle(cx + s * 0.24f, cy - s * 0.12f, s * 0.13f, p);
+                    c.drawRoundRect(new RectF(cx - s * 0.47f, cy + s * 0.08f, cx + s * 0.13f, cy + s * 0.46f), s * 0.18f, s * 0.18f, p);
+                    c.drawRoundRect(new RectF(cx + s * 0.06f, cy + s * 0.12f, cx + s * 0.5f, cy + s * 0.42f), s * 0.15f, s * 0.15f, p);
+                    break;
+                }
+                case "clap": { // b29 HOT VIDEOS A: clapperboard outline, stroke 1.8 in a 24 box (= iPhone 291 spec)
+                    c.save();
+                    c.translate(cx - s / 2f, cy - s / 2f);
+                    c.scale(s / 24f, s / 24f);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(1.8f);
+                    p.setStrokeJoin(Paint.Join.ROUND);
+                    path.reset();
+                    path.moveTo(3.5f, 9.2f); path.lineTo(20.5f, 6.4f); path.rLineTo(-0.7f, -3.2f); path.lineTo(2.8f, 6f); path.close();
+                    path.moveTo(7f, 8.6f); path.lineTo(8.6f, 4.3f); path.moveTo(11.5f, 7.9f); path.lineTo(13f, 3.6f); path.moveTo(16f, 7.1f); path.lineTo(17.4f, 2.9f);
+                    path.addRoundRect(new RectF(3.5f, 9.2f, 20.5f, 20.8f), 1.4f, 1.4f, Path.Direction.CW);
+                    c.drawPath(path, p);
+                    c.restore();
                     break;
                 }
                 case "verified": {
@@ -884,6 +929,7 @@ public class PriveNativeSiteView extends FrameLayout {
             list.addOnScrollListener(new RecyclerView.OnScrollListener() {
                 @Override public void onScrolled(RecyclerView rv, int dx, int dy) {
                     updateScrimFromList();
+                    if (active) host.dockScroll(dy, rv.computeVerticalScrollOffset(), rv.computeVerticalScrollRange() - rv.computeVerticalScrollExtent());
                     if (!scrollTopOn) return;
                     boolean show = rv.computeVerticalScrollOffset() > dp(600);
                     if (show != (topBtn.getVisibility() == VISIBLE)) topBtn.setVisibility(show ? VISIBLE : GONE);
@@ -1013,6 +1059,7 @@ public class PriveNativeSiteView extends FrameLayout {
             JSONObject header = data.optJSONObject("header");
             floating = data.optJSONArray("floating");
             scrollTopOn = data.optBoolean("scroll_top", false);
+            hasHeader = header != null;
             if (header != null) rows.add(new Object[]{"siteHeader", header, 0});
             if (slug == null) {
                 screenTitle = data.optString("title", "Website");
@@ -1147,6 +1194,7 @@ public class PriveNativeSiteView extends FrameLayout {
             for (int i = 0; floating != null && i < floating.length(); i++) {
                 final JSONObject f = floating.optJSONObject(i);
                 if (f == null) continue;
+                if (hasHeader) continue; // b29 (Mark 12:58): shown as a round button in the website header instead (never over the content)
                 LinearLayout b = new LinearLayout(getContext());
                 b.setGravity(Gravity.CENTER_VERTICAL);
                 b.setPadding(dp(14), 0, dp(16), 0);
@@ -1165,6 +1213,20 @@ public class PriveNativeSiteView extends FrameLayout {
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(dp(44), dp(44)); tl.topMargin = dp(10);
             floatBox.addView(topBtn, 0, tl);
             if (!scrollTopOn) topBtn.setVisibility(GONE);
+        }
+
+        boolean hasHeader;
+
+        /** b29 (Mark 12:58): a floating button (e.g. Models' group) as a round header button, the same style as the theme switch. */
+        View headerFloat(Context c, final JSONObject f) {
+            String ic = f.optString("icon", "group");
+            Icon g = new Icon(c, "group".equals(ic) || ic.isEmpty() ? "group" : ic, 0xFF0C0A06);
+            g.setPadding(dp(5), dp(5), dp(5), dp(5));
+            GradientDrawable tb = new GradientDrawable(); tb.setShape(GradientDrawable.OVAL); tb.setColor(0xFFE8B04A); tb.setStroke(Math.max(1, dp(1)), 0xFFC47A20);
+            g.setBackground(tb);
+            g.setContentDescription(f.optString("label", "Group"));
+            g.setOnClickListener(v -> { PriveDebugLog.log("nativesite: header " + f.optString("label") + " -> native chat"); openFloating(f); });
+            return g;
         }
 
         void openFloating(JSONObject f) {
@@ -1296,6 +1358,12 @@ public class PriveNativeSiteView extends FrameLayout {
                     JSONObject logo = s.optJSONObject("logo");
                     TextView lg = text(c, logo != null ? logo.optString("text", "") : "", 18, true, goldText(d), 0, false);
                     row.addView(lg, new LinearLayout.LayoutParams(0, -2, 1f));
+                    for (int fi = 0; floating != null && fi < floating.length(); fi++) { // b29: Models' group etc. next to the theme switch
+                        JSONObject fo = floating.optJSONObject(fi);
+                        if (fo == null || fo.optString("label").isEmpty()) continue;
+                        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(dp(28), dp(28)); l.leftMargin = dp(8);
+                        row.addView(headerFloat(c, fo), l);
+                    }
                     if (s.optBoolean("theme")) {
                         // t3232 (Mark 10:53): the website's switch: 28 px gold circle, gold-brown ring, dark sun (night) / moon (day) icon
                         Icon th = new Icon(c, d ? "sun" : "moon", 0xFF0C0A06);
@@ -1661,11 +1729,24 @@ public class PriveNativeSiteView extends FrameLayout {
             card.addView(heart, hl);
             pill = new LinearLayout(c);
             pill.setGravity(Gravity.CENTER);
-            pill.addView(new Icon(c, "video", 0xFFF0C060), new LinearLayout.LayoutParams(dp(13), dp(9)));
-            pillText = text(c, "", 10.5f, true, 0xFFF0C060, 0.4f, false);
+            // b29 (Mark 12:55, HOT VIDEOS option A): a 40dp gold-gradient button as wide as the card, dark text, film icon, chevron
+            pill.addView(new Icon(c, "clap", HV_INK), new LinearLayout.LayoutParams(dp(17), dp(17)));
+            pillText = text(c, "", 12f, true, HV_INK, 0.96f, false); // .08em at 12
+            pillText.setSingleLine(true);
             LinearLayout.LayoutParams pt = new LinearLayout.LayoutParams(-2, -2);
-            pt.leftMargin = dp(6);
+            pt.leftMargin = dp(7);
             pill.addView(pillText, pt);
+            TextView chev = text(c, "\u203A", 16f, true, HV_INK, 0f, false);
+            LinearLayout.LayoutParams ct = new LinearLayout.LayoutParams(-2, -2);
+            ct.leftMargin = dp(7);
+            pill.addView(chev, ct);
+            pill.setContentDescription("HOT VIDEOS");
+            pill.setOnTouchListener((v, e) -> { // pressed: scale .97, brightness 1.06
+                int a = e.getActionMasked();
+                if (a == android.view.MotionEvent.ACTION_DOWN) { v.setScaleX(0.97f); v.setScaleY(0.97f); v.setAlpha(0.94f); }
+                else if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) { v.setScaleX(1f); v.setScaleY(1f); v.setAlpha(1f); }
+                return false;
+            });
             addView(pill);
             pill.setOnClickListener(v -> { // t290: HOT VIDEOS pill -> native profile at its Videos
                 if (bound == null) return;
@@ -1678,6 +1759,8 @@ public class PriveNativeSiteView extends FrameLayout {
                 screen.host.openProfile(bound.optString("id"), screen.resolve(bound.optString("web_url", null)));
             });
         }
+
+        static final int HV_INK = 0xFF1B1300, HV_H = 40;
 
         void bind(JSONObject p) {
             stopVideo();
@@ -1741,8 +1824,13 @@ public class PriveNativeSiteView extends FrameLayout {
             pill.setVisibility(fp != null ? VISIBLE : GONE);
             if (fp != null) {
                 pillText.setText(fp.optString("text"));
-                GradientDrawable g = rounded(d ? 0xFF1A140C : 0xEB1A140C, dp(11), line(d));
+                pill.setContentDescription(fp.optString("text"));
+                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFFF7CF73, 0xFFE09A3A, 0xFFC47A20});
+                g.setCornerRadius(dp(12));
+                g.setStroke(Math.max(1, dp(0.5f)), 0x73FFE2A0); // inset 1px rgba(255,226,160,.45)
                 pill.setBackground(g);
+                if (android.os.Build.VERSION.SDK_INT >= 28) { pill.setOutlineSpotShadowColor(0xFFC47A20); pill.setOutlineAmbientShadowColor(0xFFC47A20); }
+                pill.setElevation(dp(d ? 3.5f : 3f));
             }
             requestLayout();
         }
@@ -1756,16 +1844,20 @@ public class PriveNativeSiteView extends FrameLayout {
             int h = Math.round(w / aspect);
             shade.getLayoutParams().height = (int) (h * 0.45f);
             card.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
-            pill.measure(MeasureSpec.makeMeasureSpec(Math.max(0, w - dp(22)), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(22), MeasureSpec.EXACTLY));
-            int rowGap = dp((float) screen.hints.optDouble("row_gap", 40));
+            pillText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f);
+            pillText.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED);
+            if (pillText.getMeasuredWidth() + dp(17 + 7 + 7 + 12 + 16) > w) pillText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9f); // too long: 75%
+            pill.measure(MeasureSpec.makeMeasureSpec(Math.max(0, w), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(HV_H), MeasureSpec.EXACTLY));
+            // option A: rows 40 -> 64 (button 10 + 40 below the card, 14 clear before the next card)
+            int rowGap = dp(Math.max(64f, (float) screen.hints.optDouble("row_gap", 40) + 24f));
             setMeasuredDimension(MeasureSpec.getSize(wms), h + rowGap);
         }
 
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
             int w = card.getMeasuredWidth(), h = card.getMeasuredHeight();
             card.layout(getPaddingLeft(), 0, getPaddingLeft() + w, h);
-            int py = h + dp(8);
-            pill.layout(getPaddingLeft() + dp(11), py, getPaddingLeft() + dp(11) + pill.getMeasuredWidth(), py + dp(22));
+            int py = h + dp(10);
+            pill.layout(getPaddingLeft(), py, getPaddingLeft() + pill.getMeasuredWidth(), py + dp(HV_H));
         }
 
         // muted looping preview inside the cover, only while on screen

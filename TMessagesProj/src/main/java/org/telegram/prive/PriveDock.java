@@ -1,7 +1,7 @@
 /*
  * Prive+ — unofficial Telegram client. GPL v2 or later.
  * The iPhone Prive+ dock (PriveDockTabs.swift): one floating rounded bar, four items left to right, evenly spaced
- *   Chats · Website · Account · Settings (Channels is a chip in the chat list's top filter bar)
+ *   Chats · Gallery (the website tab; was "Website") · Account · Settings (Channels is a chip in the chat list's top filter bar)
  * Selected item = gold (day #C4193A, night #FF7A8A); unselected bright white on the night bar, dark on the light day bar; red unread badge; no capsule.
  * Icons are vector paths shaped like the iOS SF symbols (bubble.left.and.bubble.right.fill, globe,
  * person.crop.circle, gearshape). Account shows the user's round avatar when there is one (website account avatar, else the
@@ -31,7 +31,7 @@ public class PriveDock extends View {
     // bar only while the current website offers it (its PriveNav.items() has an item with the generic icon "live"); otherwise the
     // other four spread evenly. Item ids stay the same; only the visible order changes.
     public static final int CHATS = 0, WEBSITE = 1, ACCOUNT = 2, SETTINGS = 3, LIVE = 4;
-    private static final String[] LABELS = {"Chats", "Website", "Account", "Settings", "Live"};
+    private static final String[] LABELS = {"Chats", "Gallery", "Account", "Settings", "Live"};
     private int[] order = {CHATS, WEBSITE, ACCOUNT, SETTINGS};
     private int N = 4;
 
@@ -56,7 +56,7 @@ public class PriveDock extends View {
         border.setStyle(Paint.Style.STROKE);
         border.setStrokeWidth(dp(1));
         setLayerType(LAYER_TYPE_SOFTWARE, null); // shadow layer (until the glass background is set)
-        setContentDescription("Chats, Website, Account, Settings");
+        setContentDescription("Chats, Gallery, Account, Settings");
     }
 
     public boolean isLiveShown() { return N == 5; }
@@ -66,7 +66,7 @@ public class PriveDock extends View {
         order = on ? new int[]{CHATS, WEBSITE, ACCOUNT, LIVE, SETTINGS} : new int[]{CHATS, WEBSITE, ACCOUNT, SETTINGS};
         N = order.length;
         if (!on && selected == LIVE) selected = WEBSITE;
-        setContentDescription(on ? "Chats, Website, Account, Live, Settings" : "Chats, Website, Account, Settings");
+        setContentDescription(on ? "Chats, Gallery, Account, Live, Settings" : "Chats, Gallery, Account, Settings");
         PriveDebugLog.log("dock: Live item " + (on ? "added" : "removed"));
         invalidate();
     }
@@ -329,6 +329,19 @@ public class PriveDock extends View {
         super.onDetachedFromWindow();
     }
 
+    /** /workspace/gallery-tab-options/icons/option-A-woman-bust.svg (24x24, even-odd). */
+    private static final String GALLERY_A = "M12 1.6c-3.3 0-5.2 2.4-5.2 5.6 0 2.6-.6 4.9-1.7 6.9-.5.9.1 1.8 1.1 1.6 1.2-.3 2.2-1.1 2.8-2.2.2-.4.3-.9.4-1.4.2 1.2.8 2.1 1.6 2.6v1c0 .8-.5 1.3-1.4 1.7-2.9 1.1-5 2.8-5.6 5.4-.2.7.3 1.3 1 1.3h14c.7 0 1.2-.6 1-1.3-.6-2.6-2.7-4.3-5.6-5.4-.9-.4-1.4-.9-1.4-1.7v-1c.8-.5 1.4-1.4 1.6-2.6.1.5.2 1 .4 1.4.6 1.1 1.6 1.9 2.8 2.2 1 .2 1.6-.7 1.1-1.6-1.1-2-1.7-4.3-1.7-6.9 0-3.2-1.9-5.6-5.2-5.6zM12 3.7c1.9 0 3 1.6 3 3.8 0 3-1.2 5.6-3 5.6s-3-2.6-3-5.6c0-2.2 1.1-3.8 3-3.8z";
+    private static Path galleryPath;
+    private static Path galleryPath() {
+        if (galleryPath == null) {
+            Path g = androidx.core.graphics.PathParser.createPathFromPathData(GALLERY_A);
+            if (g == null) g = new Path();
+            g.setFillType(Path.FillType.EVEN_ODD);
+            galleryPath = g;
+        }
+        return galleryPath;
+    }
+
     private void drawIcon(Canvas c, int i, float cx, float cy, boolean sel) {
         float size = dp(26), s = size / 24f;
         c.save();
@@ -360,13 +373,11 @@ public class PriveDock extends View {
                 break;
             }
             case WEBSITE: {
-                ip.setStyle(Paint.Style.STROKE);
-                c.drawOval(new RectF(2.5f, 2.5f, 21.5f, 21.5f), ip);
-                c.drawOval(new RectF(8.2f, 2.5f, 15.8f, 21.5f), ip);
-                c.drawLine(2.5f, 12f, 21.5f, 12f, ip);
-                path.moveTo(4.2f, 7.2f); path.cubicTo(6.8f, 6f, 9.3f, 5.5f, 12f, 5.5f); path.cubicTo(14.7f, 5.5f, 17.2f, 6f, 19.8f, 7.2f);
-                path.moveTo(4.2f, 16.8f); path.cubicTo(6.8f, 18f, 9.3f, 18.5f, 12f, 18.5f); path.cubicTo(14.7f, 18.5f, 17.2f, 18f, 19.8f, 16.8f);
-                c.drawPath(path, ip);
+                // b29 (Mark 12:53): tab "Gallery", icon option A (woman bust with long hair), filled like the iPhone; tinted like the other tabs
+                ip.setStyle(Paint.Style.FILL);
+                c.save(); c.scale(0.77f, 0.77f, 12f, 12.85f); // shape ~13.3 x 18.8 dp on screen, as iPhone 291 (20 pt for the 24 box), centred like the other icons
+                c.drawPath(galleryPath(), ip);
+                c.restore();
                 break;
             }
             case LIVE: { // dot.radiowaves.left.and.right: a dot with two arcs on each side

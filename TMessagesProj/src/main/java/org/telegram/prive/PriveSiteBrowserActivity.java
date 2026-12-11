@@ -327,7 +327,7 @@ public class PriveSiteBrowserActivity extends Activity {
                 }
             };
             dockHandle.setContentDescription("Show dock");
-            dockHandle.setOnClickListener(v -> { hideScroll = false; hidePage = false; resetScrollJs(); applyDock(); });
+            dockHandle.setOnClickListener(v -> { hideScroll = false; hidePage = false; nativeScrollHide = false; resetScrollJs(); applyDock(); });
             dockHandle.setVisibility(View.GONE);
             root.addView(dockHandle, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28), Gravity.BOTTOM));
             try (InputStream in = getAssets().open("prive_dockhide.js")) {
@@ -432,10 +432,22 @@ public class PriveSiteBrowserActivity extends Activity {
         health = new PriveWebHealth(this, webView, "site"); // t3056
     }
 
+    /** b29 (Mark 12:58): the native website pages report the same reasons as the page script: "scroll" (down = hide, up = show),
+     *  "sheet" (a native bottom sheet / modal is open). Keyboard is already followed (insets). */
+    private boolean nativeScrollHide, nativeSheetHide;
+    public void nativeDock(String k, boolean hidden) {
+        if ("refresh".equals(k)) { applyDock(); return; }
+        if ("sheet".equals(k)) { if (nativeSheetHide == hidden) return; nativeSheetHide = hidden; }
+        else { if (nativeScrollHide == hidden) return; nativeScrollHide = hidden; }
+        PriveDebugLog.log("dock: native " + k + " -> " + (hidden ? "hide" : "show"));
+        applyDock();
+    }
+
     /** Show or hide the dock for the current reasons; the page's bottom inset follows the dock. */
     private void applyDock() {
         if (dock == null) return;
-        final boolean show = !(hideScroll || hideKeyboard || hideSheet || hidePage);
+        final boolean nat = nativeShowing();
+        final boolean show = !(hideKeyboard || (nat ? (nativeScrollHide || nativeSheetHide) : (hideScroll || hideSheet || hidePage)));
         if (show != dockShown) {
             dockShown = show;
             dock.animate().translationY(show ? 0 : dp(72) + insetBottom).alpha(show ? 1f : 0f).setDuration(220)
@@ -453,6 +465,10 @@ public class PriveSiteBrowserActivity extends Activity {
             bottomFill.setVisibility(fh > 0 ? View.VISIBLE : View.GONE);
         }
         if (tabMode) pushInsets(show, false);
+    }
+
+    private boolean nativeShowing() {
+        try { PriveNativeSiteView v = PriveNativeSite.find(this); return v != null && v.getVisibility() == View.VISIBLE && !v.suspended; } catch (Throwable t) { return false; }
     }
 
     // ---- t2849u (M0, A6): native website screens ----
@@ -742,7 +758,7 @@ public class PriveSiteBrowserActivity extends Activity {
                     PriveNativeSiteView v = PriveNativeSite.find(this);
                     if (v != null && v.manifest != null) {
                         v.wantAccount = true;
-                        if (v.showAccount()) { PriveDebugLog.log("dock: Account tab -> native Account page"); getIntent().putExtra("dock", PriveDock.ACCOUNT); dock.setSelected(PriveDock.ACCOUNT); hideScroll = false; hidePage = false; applyDock(); return; }
+                        if (v.showAccount()) { PriveDebugLog.log("dock: Account tab -> native Account page"); getIntent().putExtra("dock", PriveDock.ACCOUNT); dock.setSelected(PriveDock.ACCOUNT); hideScroll = false; hidePage = false; nativeScrollHide = false; applyDock(); return; }
                     }
                     PriveDebugLog.log("dock: Account tab -> native Account page not ready, web route");
                 } else if (target != null) {
@@ -764,10 +780,11 @@ public class PriveSiteBrowserActivity extends Activity {
     }
 
     private void onDockTab(int item) {
+        nativeScrollHide = false; // b29: a tab change always brings the dock back
         if (item != PriveDock.ACCOUNT) { accountSeq++; PriveNativeSite.dockTab(this, item); } // t289: native website screens follow the dock
         if (item == PriveDock.ACCOUNT && !accountWebRoute && nativeAccountTab()) return;
         if (item == PriveDock.ACCOUNT && siteNavReady && webView != null) {
-            hideScroll = false; hidePage = false; applyDock();
+            hideScroll = false; hidePage = false; nativeScrollHide = false; applyDock();
             getIntent().putExtra("dock", item);
             routeAccount();
             return;
@@ -779,7 +796,7 @@ public class PriveSiteBrowserActivity extends Activity {
             final String href = PriveDock.liveUrl(site);
             dock.setSelected(PriveDock.LIVE);
             liveTapAt = android.os.SystemClock.elapsedRealtime();
-            hideScroll = false; hidePage = false; applyDock();
+            hideScroll = false; hidePage = false; nativeScrollHide = false; applyDock();
             if (webView == null) return;
             // the site's own router first (PriveNav.go), its href when that is missing or says false
             webView.evaluateJavascript("(function(){try{var n=window.PriveNav;if(n&&typeof n.go==='function')return n.go(" + org.json.JSONObject.quote(id) + ")===false?'no':'ok';}catch(e){return 'err';}return 'none';})()", res -> {
@@ -796,7 +813,7 @@ public class PriveSiteBrowserActivity extends Activity {
             if (base != null && webView != null) loadSite(base); // t2911u
             getIntent().putExtra("dock", item);
             dock.setSelected(item);
-            hideScroll = false; hidePage = false; applyDock();
+            hideScroll = false; hidePage = false; nativeScrollHide = false; applyDock();
             return;
         }
         pendingMainTab = item;

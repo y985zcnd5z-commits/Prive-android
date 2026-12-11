@@ -60,7 +60,7 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
         content.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
         addView(scroll, 0, new LayoutParams(-1, -1));
-        scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> { updateBar(); updateVideos(); });
+        scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> { updateBar(); updateVideos(); if (active) host.dockScroll(y - oy, y, Math.max(0, content.getHeight() - scroll.getHeight())); });
         back.setVisibility(VISIBLE);
         applyInsets();
         applyTheme();
@@ -574,6 +574,11 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
         return p;
     }
 
+    static String unlockText(JSONObject it) {
+        String price = it.optString("lock_label", "").trim();
+        return price.matches("(?i).*\\d.*(coin|star|credit).*") ? "Unlock \u00B7 " + price : "Unlock";
+    }
+
     View tile(Context c, JSONObject it, int index) {
         FrameLayout f = new FrameLayout(c);
         clip(f, dp(6));
@@ -592,21 +597,14 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
             LinearLayout mid = new LinearLayout(c);
             mid.setOrientation(LinearLayout.VERTICAL);
             mid.setGravity(Gravity.CENTER_HORIZONTAL);
-            TextView ll = text(c, it.optString("lock_label", ""), 11, true, 0xC7FFFFFF, 0, false);
-            ll.setGravity(Gravity.CENTER);
-            mid.addView(ll, new LinearLayout.LayoutParams(-1, -2));
-            TextView u = text(c, it.optString("unlock_label", "Unlock"), 12, true, 0xFF1B1300, 0, false);
-            u.setGravity(Gravity.CENTER);
-            u.setBackground(goldFill(dp(17)));
-            // t3232 (Mark 10:56): the whole label fits ("Unlock on the website" was cut to "Unlock..."): own width, up to 2 lines
-            u.setPadding(dp(12), dp(6), dp(12), dp(6));
-            u.setMaxLines(2);
-            u.setMinHeight(dp(34));
-            u.setLineSpacing(0, 1.05f);
-            LinearLayout.LayoutParams ul = new LinearLayout.LayoutParams(-2, -2);
-            ul.topMargin = dp(9);
-            ul.gravity = Gravity.CENTER_HORIZONTAL;
-            mid.addView(u, ul);
+            // b29 (Mark 12:57, Unlock option C): one gold pill with a coin icon and the full label with the price, sized to its text
+            String ul = unlockText(it);
+            PriveUnlockPill u = new PriveUnlockPill(c, ul);
+            u.setTag("prive-unlock-pill");
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.gravity = Gravity.CENTER_HORIZONTAL;
+            mid.addView(u, lp);
+            PriveDebugLog.log("nativesite: " + logName() + " unlock pill '" + ul + "'");
             mid.setPadding(dp(8), 0, dp(8), 0);
             f.addView(mid, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
         }
@@ -624,10 +622,15 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
             p.setPadding(dp(7), 0, dp(7), 0);
             f.addView(p, new FrameLayout.LayoutParams(-2, dp(21), Gravity.BOTTOM | Gravity.END) {{ rightMargin = dp(8); bottomMargin = dp(8); }});
         }
-        f.setContentDescription(locked ? it.optString("unlock_label", "Unlock") : "Media");
+        f.setContentDescription(locked ? unlockText(it) : "Media");
         final String u = webOf(it);
         final JSONObject item = it;
         f.setOnClickListener(x -> { if (locked) host.openUnlock(profileId, item, u, logName() + " media unlock"); else open(u, "media"); });
+        if (locked) f.setOnTouchListener((v, e) -> { // Unlock C pressed: the pill scales to .96
+            View pill = v.findViewWithTag("prive-unlock-pill");
+            if (pill != null) { int a = e.getActionMasked(); float k = a == android.view.MotionEvent.ACTION_DOWN ? 0.96f : (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL ? 1f : pill.getScaleX()); pill.setScaleX(k); pill.setScaleY(k); }
+            return false;
+        });
         return f;
     }
 

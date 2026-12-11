@@ -84,6 +84,13 @@
         }
       }
     }
+    if (!open) { // b29 (Mark 12:58): video calls / video chats on the page (fullscreen, or a large live camera/WebRTC video) keep the dock away
+      try {
+        if (document.fullscreenElement || document.webkitFullscreenElement) open = true;
+        var vs = document.querySelectorAll("video");
+        for (i = 0; i < vs.length && !open; i++) { e = vs[i]; if (!e.srcObject) continue; r = visibleRect(e); if (r && r.width * r.height > W * H * 0.3) open = true; }
+      } catch (x) {}
+    }
     if (open !== sheetOpen) { sheetOpen = open; if (open) { setScroll(false); } post("sheet", open); }
   }
   var timer = null;
