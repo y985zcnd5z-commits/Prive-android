@@ -231,9 +231,20 @@ public final class PriveSiteClient {
                 body = b != null ? (JSONObject) substitute(b, code) : new JSONObject().put("code", code);
             } catch (Exception ignore) {}
             me = null;
-            Object[] r = raw("POST", target, body, null);
+            // t3232 (b29, shared with iOS 291): the live website blocks the exchange with 403 "csrf" unless x-requested-with is its own
+            // label ("memberprive"); the manifest's write_headers say "prive-native". exchange.headers win, else the site's host label.
+            JSONObject xh = exchange instanceof JSONObject ? ((JSONObject) exchange).optJSONObject("headers") : null;
+            if (xh == null) { xh = new JSONObject(); try { xh.put("x-requested-with", siteLabel()); } catch (Exception ignore) {} }
+            Object[] r = raw("POST", target, body, null, xh);
             int status = (Integer) r[0];
             JSONObject json = (JSONObject) r[1];
+            if (status == 403 && "csrf".equals(json.optString("error"))) {
+                PriveDebugLog.log("siteapp: sign-in 403 csrf, once more with the site's label");
+                JSONObject h2 = new JSONObject(); try { h2.put("x-requested-with", siteLabel()); } catch (Exception ignore) {}
+                r = raw("POST", target, body, null, h2);
+                status = (Integer) r[0];
+                json = (JSONObject) r[1];
+            }
             if (status < 200 || status >= 300 || json.optBoolean("ok", true) == false) {
                 PriveDebugLog.log("siteapp: sign-in refused " + status);
                 String m = PriveSiteJson.errorText(json);
@@ -393,7 +404,20 @@ public final class PriveSiteClient {
         }
     }
 
-    private Object[] raw(String method, String url, JSONObject body, String token) throws SiteError {
+    /** "memberprive" for memberprive.com (the label the website's own pages send in x-requested-with). */
+    private String siteLabel() {
+        String h = Uri.parse(manifest.origin).getHost();
+        if (h == null) return "prive-native";
+        h = h.toLowerCase(java.util.Locale.ROOT).replaceFirst("^www\\.", "");
+        // emulator / demo hosts (10.0.2.2, localhost): the live-replay fake needs the same label as the live site
+        if (h.matches("^(10\\.0\\.2\\.2|localhost|127\\.0\\.0\\.1)$") || h.matches("^\\d+(\\.\\d+){3}$")) return "memberprive";
+        String[] p = h.split("\\.");
+        return p.length >= 2 ? p[p.length - 2] : h;
+    }
+
+    private Object[] raw(String method, String url, JSONObject body, String token) throws SiteError { return raw(method, url, body, token, null); }
+
+    private Object[] raw(String method, String url, JSONObject body, String token, JSONObject extraHeaders) throws SiteError {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
@@ -418,6 +442,7 @@ public final class PriveSiteClient {
             }
             JSONObject hs = a.optJSONObject("headers");
             if (hs != null) for (Iterator<String> it = hs.keys(); it.hasNext(); ) { String k = it.next(); c.setRequestProperty(k, hs.optString(k)); }
+            if (extraHeaders != null) for (Iterator<String> it = extraHeaders.keys(); it.hasNext(); ) { String k = it.next(); c.setRequestProperty(k, extraHeaders.optString(k)); }
             if (body != null && !"GET".equals(method)) {
                 c.setDoOutput(true);
                 c.setRequestProperty("Content-Type", "application/json");

@@ -68,6 +68,13 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
 
     @Override String logName() { return "profile " + profileId; }
 
+    void applyInsetsScrimOnly() {
+        FrameLayout.LayoutParams sl = (FrameLayout.LayoutParams) statusBg.getLayoutParams();
+        sl.height = host.topInset + scrimExtra;
+        statusBg.setLayoutParams(sl);
+        applyScrim();
+    }
+
     @Override void applyInsets() {
         super.applyInsets();
         if (scroll == null) return;
@@ -207,13 +214,22 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
                     heart.addView(new Icon(c, fav ? "heartfill" : "heart", fav ? 0xFFF0C060 : 0xEBFFFFFF), new FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER));
                     heart.setContentDescription("Favorite");
                     final String fu = webOf(s.optJSONObject("favorite_action"));
-                    heart.setOnClickListener(x -> open(fu, "favorite"));
+                    final boolean[] favOn = {fav};
+                    // t3232 (Mark 10:54): native heart toggle (the site's favorites list), never the web page
+                    heart.setOnClickListener(x -> PriveNativeSiteActions.toggle(host, "fav", profileId, favOn[0], on -> {
+                        favOn[0] = on; heart.removeAllViews();
+                        heart.addView(new Icon(getContext(), on ? "heartfill" : "heart", on ? 0xFFF0C060 : 0xEBFFFFFF), new FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER));
+                        heart.setContentDescription(on ? "Favorite, on" : "Favorite");
+                    }));
                     FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(dp(29), dp(29), Gravity.END | Gravity.BOTTOM);
                     hl.rightMargin = side;
                     hl.bottomMargin = dp(124 - 29);
                     f.addView(heart, hl);
                     v = f;
-                    content.addView(f, new LinearLayout.LayoutParams(-1, dp(473)));
+                    // t3232 (Mark 10:54): the website's tall cover: 68% of the screen (260..760 px, never over 1.5x the width), from the very top
+                    int sw = getResources().getDisplayMetrics().widthPixels, shh = getResources().getDisplayMetrics().heightPixels;
+                    int coverH = Math.min(Math.round(sw * 1.5f), Math.max(dp(260), Math.min(dp(760), Math.round(shh * 0.68f))));
+                    content.addView(f, new LinearLayout.LayoutParams(-1, coverH));
                     break;
                 }
                 case "head": {
@@ -252,9 +268,12 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
                         pl.rightMargin = dp(8);
                         mr.addView(pill, pl);
                     }
-                    String meta = s.optString("meta", "");
-                    String place = s.optString("place", "");
-                    if (!place.isEmpty()) meta += (meta.isEmpty() ? "" : "   ") + flag(s.optString("flag", null)) + " " + place;
+                    // t3232: the website's line: [ONLINE]  Verified creator  📍 Country
+                    String meta = s.optBoolean("verified") ? "Verified creator" : "";
+                    String country = PriveNativeSiteLegacy.country(s);
+                    if (country == null || country.isEmpty()) country = s.optString("place", "");
+                    if (!country.isEmpty()) meta += (meta.isEmpty() ? "" : "   ") + "📍 " + country;
+                    if (meta.isEmpty()) meta = s.optString("meta", "");
                     mr.addView(text(c, meta, 11, false, muted(dk), 0, false));
                     LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-1, dp(17));
                     ml.topMargin = dp(6);
@@ -269,14 +288,25 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
                             b.setPadding(dp(14), 0, dp(14), 0);
                             b.setBackground(rounded(softBG, dp(16), softLine));
                             b.addView(new Icon(c, ch.optString("icon", "plus"), goldText(dk)), new LinearLayout.LayoutParams(dp(13), dp(13)));
-                            TextView bt = text(c, ch.optString("label"), 12.5f, true, chipText, 0, false);
+                            String chl = ch.optString("label");
+                            if ("tip".equals(ch.optString("id")) && "Tip".equals(chl)) chl = "Send tip"; // the website's label
+                            TextView bt = text(c, chl, 12.5f, true, chipText, 0, false);
                             LinearLayout.LayoutParams btl = new LinearLayout.LayoutParams(-2, -2);
                             btl.leftMargin = dp(6);
                             b.addView(bt, btl);
                             b.setContentDescription(ch.optString("label"));
                             final String u = webOf(ch);
                             final String id = ch.optString("id");
-                            b.setOnClickListener(x -> open(u, "chip " + id));
+                            final boolean[] folOn = {"Following".equalsIgnoreCase(ch.optString("label")) || ch.optBoolean("on")};
+                            b.setOnClickListener(x -> {
+                                // t3232 (Mark 10:54): Tip = native tip sheet, Follow = native toggle
+                                if ("tip".equals(id)) { PriveNativeSiteActions.tip(host, profileId, (name == null || name.isEmpty() ? profileId : name)); return; }
+                                if ("follow".equals(id)) {
+                                    PriveNativeSiteActions.toggle(host, "follow", profileId, folOn[0], on -> { folOn[0] = on; bt.setText(on ? "Following" : "Follow"); b.setContentDescription(on ? "Following" : "Follow"); });
+                                    return;
+                                }
+                                open(u, "chip " + id);
+                            });
                             LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-2, dp(32));
                             bl.rightMargin = dp(8);
                             cr.addView(b, bl);
@@ -314,7 +344,11 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
                         final boolean isChat = "chat".equals(id) || (aop != null && ("chat".equals(aop.optString("native")) || aop.has("chat")));
                         b.setOnClickListener(x -> {
                             // t290: Chat -> the app's own chat (open.chat id), pushed over the Website tab; web only when the app's list lacks it
-                            if (isChat && aop != null && host.openNativeChat(aop.optString("chat", ""), logName() + " chat")) return;
+                            // t3232 (b29): the live site sends only the web route (/#/chat/<slug>): native chat by the creator's slug too
+                            if (isChat && host.openModelChat(aop != null ? aop.optString("chat", "") : "", u, profileId, logName() + " chat")) return;
+                            // t3232 (Mark 10:54): Video call / Call = native call sheets (the call itself only after the fan confirms)
+                            if ("video".equals(id) || "live".equals(id)) { PriveNativeSiteActions.call(host, profileId, (name == null || name.isEmpty() ? profileId : name), false); return; }
+                            if ("call".equals(id) || "elitecall".equals(id)) { PriveNativeSiteActions.call(host, profileId, (name == null || name.isEmpty() ? profileId : name), true); return; }
                             open(u, "action " + id);
                         });
                         cell.addView(b, new FrameLayout.LayoutParams(-1, dp(52), Gravity.TOP) {{ topMargin = dp(10); }});
@@ -564,9 +598,16 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
             TextView u = text(c, it.optString("unlock_label", "Unlock"), 12, true, 0xFF1B1300, 0, false);
             u.setGravity(Gravity.CENTER);
             u.setBackground(goldFill(dp(17)));
-            LinearLayout.LayoutParams ul = new LinearLayout.LayoutParams(dp(86), dp(34));
+            // t3232 (Mark 10:56): the whole label fits ("Unlock on the website" was cut to "Unlock..."): own width, up to 2 lines
+            u.setPadding(dp(12), dp(6), dp(12), dp(6));
+            u.setMaxLines(2);
+            u.setMinHeight(dp(34));
+            u.setLineSpacing(0, 1.05f);
+            LinearLayout.LayoutParams ul = new LinearLayout.LayoutParams(-2, -2);
             ul.topMargin = dp(9);
+            ul.gravity = Gravity.CENTER_HORIZONTAL;
             mid.addView(u, ul);
+            mid.setPadding(dp(8), 0, dp(8), 0);
             f.addView(mid, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
         }
         String tag = it.optString("tag", "");
@@ -585,7 +626,8 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
         }
         f.setContentDescription(locked ? it.optString("unlock_label", "Unlock") : "Media");
         final String u = webOf(it);
-        f.setOnClickListener(x -> open(u, locked ? "media unlock" : "media"));
+        final JSONObject item = it;
+        f.setOnClickListener(x -> { if (locked) host.openUnlock(profileId, item, u, logName() + " media unlock"); else open(u, "media"); });
         return f;
     }
 
@@ -597,7 +639,10 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
         float t = hasCover ? Math.max(0f, Math.min(1f, (y - dp(300)) / (float) dp(80))) : 1f;
         int a = Math.round(0xEE * t);
         bar.setBackgroundColor(0); // t290: no title bar; only a page-colour backdrop under the status bar once the cover has scrolled away
-        statusBg.setBackgroundColor((bg(host.dark) & 0x00FFFFFF) | (a << 24));
+        // t3232 (b29): the fade covers the status bar AND the round back button's row, so the back arrow never sits on top of the
+        // name / text that scrolls under it (Mark's phone: "back arrow overlapping the name"); see-through over the cover
+        if (scrimExtra != dp(64)) { scrimExtra = dp(64); applyInsetsScrimOnly(); }
+        setScrim(t);
         title.setAlpha(t);
         title.setTextColor(text(host.dark));
         boolean under = hasCover && t < 0.5f;

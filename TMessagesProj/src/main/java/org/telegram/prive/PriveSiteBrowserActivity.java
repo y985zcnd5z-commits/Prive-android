@@ -303,10 +303,13 @@ public class PriveSiteBrowserActivity extends Activity {
             if (tabMode) { // t3068: the space around the floating dock takes the page's bottom colour (sites without the insets contract)
                 // t3191: when the native website screen covers the page, the strip around the dock takes the native colour
                 // (it read the hidden web page's bottom colour: a black strip under the dock on the day native Home)
+                // t3232 (b29, Mark's phone): over the native website screen the strip stays see-through: the page runs edge to edge
+                // behind the floating dock like the website / iPhone (b28i painted a solid page-colour band around the dock)
                 bottomFill = new View(this) {
-                    @Override protected void onDraw(android.graphics.Canvas c) {
+                    @Override public void draw(android.graphics.Canvas c) {
                         PriveNativeSiteView nv = PriveNativeSite.find(PriveSiteBrowserActivity.this);
-                        if (nv != null && nv.getVisibility() == View.VISIBLE) c.drawColor(PriveNativeSiteView.bg(!light));
+                        if (nv != null && nv.getVisibility() == View.VISIBLE) return;
+                        super.draw(c);
                     }
                 };
                 bottomFill.setWillNotDraw(false);
@@ -469,6 +472,34 @@ public class PriveSiteBrowserActivity extends Activity {
         if (cur == null || url == null) return false;
         Uri a = Uri.parse(cur), b = Uri.parse(url);
         return a.getHost() != null && a.getHost().equalsIgnoreCase(b.getHost()) && a.getPort() == b.getPort();
+    }
+
+    /** t3232: a native website screen hands this tab's page to the user (sign-in, membership): hide the native screen, Back returns. */
+    void revealWebForNative(String why) {
+        PriveNativeSiteView nv = PriveNativeSite.find(this);
+        if (nv == null || nv.getVisibility() != View.VISIBLE) return;
+        try { nativeBaseIdx = webView.copyBackForwardList().getCurrentIndex(); } catch (Throwable t) { nativeBaseIdx = -1; }
+        nv.hideForWeb(why);
+    }
+
+    /** t3232 (b29): a native page's Chat for a creator (website slug): the page's own chat hook opens the app's native chat (fan: her
+     *  thread, admin: her Support thread, the website's rules), the native page stays on screen. No hook on the current page (not the
+     *  site yet): the site loads with ?prive_chat=<slug> and the hook opens the chat as soon as the page knows the session. */
+    void openCreatorChatFromNative(final String slug, final String origin, final String why) {
+        if (webView == null || slug == null || !validSlug(slug)) return;
+        final String js = "(function(){try{return window.__priveChatOpenSlug?(window.__priveChatOpenSlug(" + org.json.JSONObject.quote(slug) + ")?'ok':'no'):'none';}catch(e){return 'err';}})()";
+        webView.evaluateJavascript(js, res -> {
+            if (res != null && res.contains("ok")) { PriveDebugLog.log("site: " + why + " -> native chat (page hook)"); return; }
+            String u = origin + "/?prive_chat=" + Uri.encode(slug) + "#/creator/" + Uri.encode(slug);
+            PriveDebugLog.log("site: " + why + ", no hook on this page (" + res + "), site with prive_chat");
+            PriveNativeSiteView nv = PriveNativeSite.find(this);
+            if (nv != null) nv.openWeb(u, why + " via the site"); else loadFromNative(u);
+        });
+    }
+
+    /** t3232: the website's page title (logo text of the native Home when the site sends the old layout). */
+    public String pageTitle() {
+        try { return webView != null ? webView.getTitle() : null; } catch (Throwable t) { return null; }
     }
 
     /** A native website screen's web fallback / "Open on website": load it here. */
@@ -1131,7 +1162,34 @@ public class PriveSiteBrowserActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
+    /** t3232 (Mark 10:54): a native profile button runs on the website page (its session and the site's own code, see prive_chathook.js). */
+    public interface ActDone { void done(boolean ok, org.json.JSONObject data, String err, int status); }
+    private final java.util.Map<Integer, ActDone> acts = new java.util.HashMap<>();
+    private int actSeq;
+
+    void siteAct(String name, String slug, org.json.JSONObject args, ActDone cb) {
+        if (webView == null || !validSlug(slug)) { if (cb != null) cb.done(false, null, "no page", 0); return; }
+        final int id = ++actSeq;
+        if (cb != null) acts.put(id, cb);
+        String a = args == null ? "{}" : args.toString();
+        PriveDebugLog.log("site: act " + id + " " + name);
+        String js = "(function(){if(!window.__priveAct)return 'none';window.__priveAct(" + id + "," + org.json.JSONObject.quote(name) + "," + org.json.JSONObject.quote(slug) + "," + a + ");return 'ok';})()";
+        try {
+            webView.evaluateJavascript(js, r -> { if (r != null && r.contains("none")) { ActDone c = acts.remove(id); if (c != null) c.done(false, null, "no page", 0); } });
+        } catch (Throwable t) { ActDone c = acts.remove(id); if (c != null) c.done(false, null, "no page", 0); }
+        AndroidUtilities.runOnUIThread(() -> { ActDone c = acts.remove(id); if (c != null) c.done(false, null, "timeout", 0); }, 20000);
+    }
+
+    /** t3232: app theme -> the website page (its own switch, same storage key mp_theme). */
+    void syncWebTheme(boolean dark, String why) {
+        if (webView == null) return;
+        String t = dark ? "dark" : "light";
+        PriveDebugLog.log("site: theme -> website " + t + " (" + why + ")");
+        try { webView.evaluateJavascript("(function(){try{if(window.__priveSetTheme)__priveSetTheme('" + t + "')}catch(e){}})()", null); } catch (Throwable ignore) {}
+    }
+
     @Override protected void onResume() {
+        try { syncWebTheme(org.telegram.ui.ActionBar.Theme.isCurrentThemeDark(), "resume"); } catch (Throwable ignore) {}
         super.onResume();
         String fg = getIntent().getStringExtra("url");
         if (fg != null && getIntent().getIntExtra("dock", -1) >= 0) PriveSiteApp.prefetch(fg); // t289: manifest on every return to the foreground (cache-aware)
@@ -1409,6 +1467,10 @@ public class PriveSiteBrowserActivity extends Activity {
     }
 
     private final class ChatOpenBridge {
+        /** t3232: the app's day/night theme for the website's switch (read by prive_chathook.js at page start). */
+        @android.webkit.JavascriptInterface
+        public String theme() { return org.telegram.ui.ActionBar.Theme.isCurrentThemeDark() ? "dark" : "light"; }
+
         @android.webkit.JavascriptInterface
         public void open(String json) {
             final org.json.JSONObject m;
@@ -1423,6 +1485,23 @@ public class PriveSiteBrowserActivity extends Activity {
                 if (!ref.isEmpty() && !ref.matches("^mp-(conv|fansuppconv|staffconv)-\\d{1,12}$")) ref = "";
                 if (!slug.isEmpty() && !validSlug(slug)) slug = "";
                 PriveDebugLog.log("site: " + src + ": " + kind + (ref.isEmpty() ? "" : " ref") + (slug.isEmpty() ? "" : " slug") + (m.optBoolean("staff", false) ? " staff" : "") + (m.has("err") ? " err=" + m.optString("err") : ""));
+                // t3232: the page needs to be seen (sign-in / membership for a chat a native page asked for): show it over the native screen
+                if ("web".equals(kind)) { revealWebForNative("chat " + m.optString("why", "")); return; }
+                if ("act".equals(kind)) { // t3232: answer to a native profile button (siteAct)
+                    ActDone cb = acts.remove(m.optInt("id"));
+                    PriveDebugLog.log("site: act " + m.optInt("id") + (m.optBoolean("ok") ? " ok" : " failed " + m.optString("err", "") + " " + m.optInt("status")));
+                    if (cb != null) cb.done(m.optBoolean("ok"), m.optJSONObject("data"), m.optString("err", ""), m.optInt("status"));
+                    return;
+                }
+                if ("theme".equals(kind)) { // t3232: the website's day/night switch -> the app (native pages follow on layout)
+                    boolean dk = !"light".equals(m.optString("theme"));
+                    PriveDebugLog.log("site: website theme switch -> " + (dk ? "night" : "day"));
+                    if (org.telegram.ui.ActionBar.Theme.isCurrentThemeDark() != dk) PriveWelcomeHooks.setAppTheme(dk);
+                    final PriveNativeSiteView nv = PriveNativeSite.find(PriveSiteBrowserActivity.this); // the native pages re-check the theme on layout
+                    if (nv != null) for (int k = 1; k <= 8; k++) nv.postDelayed(nv::requestLayout, 250L * k);
+                    return;
+                }
+                if ("unlock".equals(kind)) { PriveDebugLog.log("site: website unlock flow " + (m.optBoolean("ok") ? "opened (" + m.optString("src") + ")" : "not found on the page")); return; }
                 if ("list".equals(kind)) { onDockTab(PriveDock.CHATS); return; }
                 if ("support".equals(kind)) { if (ref.isEmpty()) { onDockTab(PriveDock.CHATS); return; } openAdminCreatorChat(null, "prive-0b941f", ref, "support", src); return; }
                 if ("ref".equals(kind)) { if (ref.isEmpty()) return; openAdminCreatorChat(null, "prive-0b941f", ref, null, src); return; }

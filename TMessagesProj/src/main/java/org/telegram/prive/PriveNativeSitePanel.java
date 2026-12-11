@@ -529,6 +529,7 @@ public class PriveNativeSitePanel extends PriveNativeSiteView.Screen {
         if (scroll == null) return;
         float t = Math.max(0f, Math.min(1f, (scroll.getScrollY() - dp(30)) / (float) dp(24)));
         title.setAlpha(t);
+        setScrim(scroll.getScrollY() / (float) dp(24)); // t3232: page under the clock, fade only once scrolled
     }
 
     @Override void setActive(boolean on) {

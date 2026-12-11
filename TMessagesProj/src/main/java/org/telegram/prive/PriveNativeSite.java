@@ -192,4 +192,62 @@ public final class PriveNativeSite {
             if (c != null) c.disconnect();
         }
     }
+
+    // t3232 (b29): website "video cards". The site plays every card's clip: her uploaded avatar video (API media.video) or else her
+    // living-portrait face clip from GET /api/creators/portraits.js (window.MP_AUTO_LP {slug:{v,base}} -> base + "face.mp4").
+    static final java.util.Map<String, String> lpBase = new java.util.HashMap<>();
+    static final java.util.Map<String, String> avatarClip = new java.util.HashMap<>();
+    static String avatarClip(String slug) { synchronized (lpBase) { return slug == null ? null : avatarClip.get(slug); } }
+    static String lpOrigin;
+    static long lpAt;
+
+    /** Blocking, cached 10 min: slug -> living-portrait folder (website path). */
+    static void loadPortraits(PriveSiteManifest m) {
+        if (m == null || m.origin == null) return;
+        synchronized (lpBase) { if (m.origin.equals(lpOrigin) && System.currentTimeMillis() - lpAt < 600000L) return; }
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(m.origin + "/api/creators/portraits.js").openConnection();
+            c.setConnectTimeout(8000); c.setReadTimeout(8000);
+            if (c.getResponseCode() != 200) return;
+            InputStream is = c.getInputStream();
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192]; int n;
+            while ((n = is.read(buf)) > 0) { bos.write(buf, 0, n); if (bos.size() > 1024 * 1024) break; }
+            is.close();
+            String t = bos.toString("UTF-8");
+            int i = t.indexOf("MP_AUTO_LP=");
+            if (i < 0) return;
+            Object v = new org.json.JSONTokener(t.substring(i + 11)).nextValue();
+            if (!(v instanceof JSONObject)) return;
+            JSONObject o = (JSONObject) v;
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String sl = it.next();
+                JSONObject a = o.optJSONObject(sl);
+                String b = a != null ? a.optString("base", "") : "";
+                if (sl.matches("^[a-z0-9][a-z0-9_-]{0,62}$") && b.matches("^/media/pub/[a-z0-9][a-z0-9_-]{0,62}/img/lp/[A-Za-z0-9_-]{1,40}/$")) out.put(sl, b);
+            }
+            // the website's card avatar clips (GET /api/creators/media creators.<slug>.video_url, 480-720 px: lighter than media.video)
+            java.util.Map<String, String> av = new java.util.HashMap<>();
+            try {
+                JSONObject cm = fetchPlain(m.origin + "/api/creators/media", null);
+                JSONObject cr = cm != null ? cm.optJSONObject("creators") : null;
+                if (cr != null) for (java.util.Iterator<String> it2 = cr.keys(); it2.hasNext(); ) {
+                    String sl = it2.next(); JSONObject a = cr.optJSONObject(sl);
+                    String vu = a != null ? a.optString("video_url", "") : "";
+                    if (sl.matches("^[a-z0-9][a-z0-9_-]{0,62}$") && vu.startsWith("/media/") && vu.endsWith(".mp4")) av.put(sl, vu);
+                }
+            } catch (Throwable ignore) {}
+            synchronized (lpBase) { lpBase.clear(); lpBase.putAll(out); avatarClip.clear(); avatarClip.putAll(av); lpOrigin = m.origin; lpAt = System.currentTimeMillis(); }
+            PriveDebugLog.log("nativesite: creators/media " + av.size() + " avatar clips");
+            PriveDebugLog.log("nativesite: portraits " + out.size() + " card clips");
+        } catch (Throwable e) {
+            PriveDebugLog.log("nativesite: portraits failed " + e.getClass().getSimpleName());
+        } finally { if (c != null) c.disconnect(); }
+    }
+
+    /** The website card clip for a creator without an uploaded avatar video, or null. */
+    static String lpFace(String slug) { synchronized (lpBase) { String b = slug == null ? null : lpBase.get(slug); return b == null ? null : b + "face.mp4"; } }
 }

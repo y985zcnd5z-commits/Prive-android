@@ -246,6 +246,7 @@ public class PriveNativeSiteView extends FrameLayout {
             for (Screen s : stack) s.applyTheme();
             if (account != null) account.applyTheme();
             PriveDebugLog.log("nativesite: theme " + (d ? "night" : "day"));
+            try { PriveSiteBrowserActivity tab = PriveSiteBrowserActivity.websiteTab(); if (tab != null) tab.syncWebTheme(d, "native"); } catch (Throwable ignore) {}
         }
     }
 
@@ -286,6 +287,7 @@ public class PriveNativeSiteView extends FrameLayout {
         Screen top = stack.get(stack.size() - 1);
         top.setVisibility(VISIBLE); top.setActive(true);
         PriveDebugLog.log("nativesite: back from web -> " + top.logName());
+        if (unlockTrip) { unlockTrip = false; top.load(); } // t3232: an item bought on the website shows as unlocked
         return true;
     }
 
@@ -349,6 +351,61 @@ public class PriveNativeSiteView extends FrameLayout {
         PriveDebugLog.log("nativesite: " + why + " chat " + chatId.length() + " chars not in the app's list -> web");
         return false;
     }
+
+    /** t3232 (b29): the website's chat route for a creator ("/#/chat/<slug>", "?creator=<slug>", or the profile's own id) -> slug. */
+    static String chatSlug(String href, String fallback) {
+        String slug = null;
+        try {
+            if (href != null) {
+                Uri u = Uri.parse(href);
+                String f = u.getFragment();
+                if (f != null) { java.util.regex.Matcher mm = java.util.regex.Pattern.compile("^/chat/([^/?#]+)").matcher(f); if (mm.find()) slug = Uri.decode(mm.group(1)); }
+                if (slug == null && u.isHierarchical()) { String c = u.getQueryParameter("creator"); if (c == null) c = u.getQueryParameter("c"); if (c != null) slug = c; }
+            }
+        } catch (Throwable ignore) { }
+        if (slug == null) slug = fallback;
+        if (slug == null) return null;
+        slug = slug.toLowerCase(java.util.Locale.ROOT);
+        return slug.matches("^[a-z0-9][a-z0-9_-]{0,62}$") ? slug : null;
+    }
+
+    /** t3232 (b29, Mark's phone: profile Chat opened the website): a model chat from a native page (profile Chat) opens the app's
+     *  native website chat like the website dock's chat button (iPhone 290 openModelChat): a chat id -> that chat; else the creator's
+     *  slug through the page's chat hook (the site's own rules: fan thread / admin Support thread / sign-in / membership). */
+    boolean openModelChat(String chatId, String href, String fallbackSlug, String why) {
+        if (chatId != null && !chatId.isEmpty() && openNativeChat(chatId, why)) return true;
+        String slug = chatSlug(href, fallbackSlug);
+        PriveSiteBrowserActivity tab = PriveSiteBrowserActivity.websiteTab();
+        if (slug == null || tab == null || tab != activity) { PriveDebugLog.log("nativesite: " + why + " no creator / no web view -> web"); return false; }
+        PriveDebugLog.log("nativesite: " + why + " -> native chat route (creator)");
+        tab.openCreatorChatFromNative(slug, manifest.origin, why);
+        return true;
+    }
+
+    /** t3232 (b29, Mark's phone: unlock jumped to Chats): a locked video / photo on a native profile -> the website's own unlock flow for
+     *  that item (its price / coins / Stars confirm pop-up) on the creator's page. The id is the site's paid item id (item id, else the
+     *  id in the poster address). Without an id: the creator's page. Nothing is paid by the app. */
+    static String paidId(JSONObject it) {
+        if (it == null) return null;
+        String id = it.optString("id", "");
+        if (id.matches("^p[a-z][0-9a-z]{4,40}$")) return id;
+        JSONObject op = it.optJSONObject("open");
+        String u = op != null ? op.optString("unlock", "") : "";
+        if (u.matches("^p[a-z][0-9a-z]{4,40}$")) return u;
+        java.util.regex.Matcher mm = java.util.regex.Pattern.compile("/(p[vp][0-9a-z]{6,40})/").matcher(it.optString("poster", ""));
+        return mm.find() ? mm.group(1) : null;
+    }
+
+    void openUnlock(String creator, JSONObject it, String fallbackWeb, String why) {
+        String id = paidId(it);
+        String slug = creator != null && creator.matches("^[a-z0-9][a-z0-9_-]{0,62}$") ? creator : null;
+        if (id == null || slug == null) { PriveDebugLog.log("nativesite: " + why + " no paid id -> creator page"); openWeb(fallbackWeb, why); return; }
+        String u = manifest.origin + "/?prive_unlock=" + Uri.encode(id) + "#/creator/" + Uri.encode(slug);
+        PriveDebugLog.log("nativesite: " + why + " -> website unlock flow (" + id.substring(0, 2) + ")");
+        unlockTrip = true;
+        openWeb(u, why);
+    }
+    boolean unlockTrip;
 
     /** t290: card HOT VIDEOS pill -> the native profile opened at its Videos. */
     void openProfileVideos(String id, String web) {
@@ -519,6 +576,23 @@ public class PriveNativeSiteView extends FrameLayout {
                     c.drawCircle(cx, cy, r, p);
                     c.drawLine(cx - r, cy, cx + r, cy, p);
                     c.drawOval(new RectF(cx - r * 0.45f, cy - r, cx + r * 0.45f, cy + r), p);
+                    break;
+                }
+                case "sun": { // t3232: the website's theme switch icons (24-unit SVG, stroke 1.8)
+                    float u = s / 24f; p.setStrokeWidth(1.8f * u);
+                    c.drawCircle(cx, cy, 4 * u, p);
+                    float[][] L = {{0,-9,0,-6.8f},{0,6.8f,0,9},{-7.1f,-7.1f,-5.5f,-5.5f},{5.5f,5.5f,7.1f,7.1f},{-9,0,-6.8f,0},{6.8f,0,9,0},{-7.1f,7.1f,-5.5f,5.5f},{5.5f,-5.5f,7.1f,-7.1f}};
+                    for (float[] l : L) c.drawLine(cx + l[0] * u, cy + l[1] * u, cx + l[2] * u, cy + l[3] * u, p);
+                    break;
+                }
+                case "moon": { // M19 13.5A7.5 7.5 0 1 1 10.5 5 6 6 0 0 0 19 13.5z
+                    float u = s / 24f, ox = cx - 12 * u, oy = cy - 12 * u; p.setStrokeWidth(1.8f * u);
+                    android.graphics.Path a = new android.graphics.Path();
+                    a.addCircle(ox + 11.5f * u, oy + 12.5f * u, 7.5f * u, Path.Direction.CW);
+                    android.graphics.Path b = new android.graphics.Path();
+                    b.addCircle(ox + 16.2f * u, oy + 8.2f * u, 6f * u, Path.Direction.CW);
+                    a.op(b, Path.Op.DIFFERENCE);
+                    c.drawPath(a, p);
                     break;
                 }
                 case "search": c.drawCircle(cx - s * 0.06f, cy - s * 0.06f, s * 0.28f, p); c.drawLine(cx + s * 0.16f, cy + s * 0.16f, cx + s * 0.36f, cy + s * 0.36f, p); break;
@@ -809,6 +883,7 @@ public class PriveNativeSiteView extends FrameLayout {
             addView(floatBox, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.BOTTOM));
             list.addOnScrollListener(new RecyclerView.OnScrollListener() {
                 @Override public void onScrolled(RecyclerView rv, int dx, int dy) {
+                    updateScrimFromList();
                     if (!scrollTopOn) return;
                     boolean show = rv.computeVerticalScrollOffset() > dp(600);
                     if (show != (topBtn.getVisibility() == VISIBLE)) topBtn.setVisibility(show ? VISIBLE : GONE);
@@ -839,20 +914,41 @@ public class PriveNativeSiteView extends FrameLayout {
             title.setLayoutParams(tl);
             back.setVisibility(roundBack ? VISIBLE : GONE);
             FrameLayout.LayoutParams sl = (FrameLayout.LayoutParams) statusBg.getLayoutParams();
-            sl.height = host.topInset;
+            sl.height = host.topInset + scrimExtra;
             statusBg.setLayoutParams(sl);
-            list.setPadding(0, host.topInset + (roundBack ? dp(52) : dp(4)), 0, host.bottomInset + dp(72));
+            list.setPadding(0, host.topInset + (roundBack ? dp(52) : dp(4)), 0, host.bottomInset); // t3232: bottomInset already has the dock; the extra 72 left a cream band under it
             FrameLayout.LayoutParams fl = (FrameLayout.LayoutParams) floatBox.getLayoutParams();
-            fl.bottomMargin = host.bottomInset + dp(14);
+            fl.bottomMargin = host.bottomInset + dp(14); // dock already in bottomInset
             fl.rightMargin = dp(16);
             floatBox.setLayoutParams(fl);
+        }
+
+        // t3232 (b29, Mark's phone: "doesn't go full screen under the clock"): b28i kept a 93% page-colour band under the status
+        // bar at all times, so the page looked framed. Now the page runs under the clock; a soft fade (page colour -> clear) shows
+        // only once content scrolls under it, so the clock stays readable (iPhone 290: backdrop appears on scroll).
+        int scrimExtra = dp(12);
+        float scrimAlpha = -1f;
+        void applyScrim() {
+            int b = bg(host.dark) & 0x00FFFFFF;
+            statusBg.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{b | 0xE6000000, b | 0xB3000000, b}));
+            setScrim(scrimAlpha < 0 ? 0f : scrimAlpha);
+        }
+        void setScrim(float a) {
+            a = Math.max(0f, Math.min(1f, a));
+            scrimAlpha = a;
+            statusBg.setAlpha(a);
+        }
+        void updateScrimFromList() {
+            int off = list.computeVerticalScrollOffset();
+            setScrim(off / (float) dp(24));
         }
 
         void applyTheme() {
             boolean d = host.dark;
             setBackgroundColor(bg(d));
             bar.setBackgroundColor(0);
-            statusBg.setBackgroundColor((bg(d) & 0x00FFFFFF) | 0xEE000000);
+            applyScrim(); // t3232: soft page-colour fade under the clock, only once content scrolls under it
             topBtn.color = text(d); topBtn.invalidate();
             android.graphics.drawable.GradientDrawable tb = new android.graphics.drawable.GradientDrawable();
             tb.setShape(android.graphics.drawable.GradientDrawable.OVAL); tb.setColor(field(d)); tb.setStroke(dp(1), line(d));
@@ -889,6 +985,7 @@ public class PriveNativeSiteView extends FrameLayout {
             if (ep == null) { showError("This page is not available in the app."); return; }
             Utilities.globalQueue.postRunnable(() -> {
                 final JSONObject r = PriveNativeSite.fetch(host.manifest, ep);
+                PriveNativeSite.loadPortraits(host.manifest); // t3232: every card plays its clip like the website
                 AndroidUtilities.runOnUIThread(() -> {
                     spinner.setVisibility(GONE);
                     JSONObject data = r != null && r.optBoolean("ok") ? r.optJSONObject("data") : null;
@@ -898,6 +995,9 @@ public class PriveNativeSiteView extends FrameLayout {
                         if (slug == null) host.pageFailed(Screen.this, r); // t289: a refused Home hands back to the web page
                         return;
                     }
+                    // t3232 (b29): an old-layout Home from the live site -> the website's layout on the phone (filters run here)
+                    if (slug == null && PriveNativeSiteLegacy.isLegacy(data)) { legacyRaw = data; loadLegacyExtra(); data = legacyData(); }
+                    else legacyRaw = null;
                     build(data);
                     applyStatus();
                     postDelayed(Screen.this::applyStatus, 800); // the web page underneath may set its own icons right after load
@@ -957,6 +1057,10 @@ public class PriveNativeSiteView extends FrameLayout {
             title.setText(screenTitle);
             PriveDebugLog.log("nativesite: " + logName() + " loaded, " + rows.size() + " rows, " + n + " profiles (" + v + " video)");
             adapter.notifyDataSetChanged();
+            // t3232: the video cards start once laid out (the attach-time check ran before the cards had their place)
+            list.post(this::updateVideos);
+            list.postDelayed(this::updateVideos, 600);
+            list.postDelayed(this::updateVideos, 1800); // after portraits.js fills missing clips
         }
 
         List<Object[]> filtered() {
@@ -981,9 +1085,57 @@ public class PriveNativeSiteView extends FrameLayout {
             adapter.notifyItemRangeInserted(headerRows, f.size());
         }
 
+        // t3232 (b29): old-layout Home (live site without the website layout): cards of the Home + every city page, filtered here
+        JSONObject legacyRaw;
+        final List<JSONObject> legacyExtra = new ArrayList<>();
+        final Map<String, List<String>> legacyCities = new HashMap<>();
+        boolean legacyExtraAsked;
+
+        JSONObject legacyData() {
+            String title = null;
+            try { PriveSiteBrowserActivity tab = PriveSiteBrowserActivity.websiteTab(); if (tab != null) title = tab.pageTitle(); } catch (Throwable ignore) {}
+            return PriveNativeSiteLegacy.adapt(legacyRaw, legacyExtra, legacyCities, query, PriveNativeSiteLegacy.brand(title, host.manifest.origin));
+        }
+
+        void loadLegacyExtra() {
+            if (legacyExtraAsked || legacyRaw == null) return;
+            legacyExtraAsked = true;
+            final List<JSONObject> cs = PriveNativeSiteLegacy.cities(legacyRaw);
+            if (cs.isEmpty()) return;
+            Utilities.globalQueue.postRunnable(() -> {
+                final List<JSONObject> more = new ArrayList<>();
+                final Map<String, List<String>> by = new HashMap<>();
+                for (JSONObject c : cs) {
+                    String sl = c.optString("slug");
+                    String ep = PriveNativeSite.endpoint(host.manifest, "city", sl);
+                    if (ep == null) continue;
+                    JSONObject r = PriveNativeSite.fetch(host.manifest, ep);
+                    JSONObject d = r != null && r.optBoolean("ok") ? r.optJSONObject("data") : null;
+                    JSONArray ps = d != null ? d.optJSONArray("profiles") : null;
+                    List<String> ids = new ArrayList<>();
+                    for (int k = 0; ps != null && k < ps.length(); k++) { JSONObject p = ps.optJSONObject(k); if (p == null) continue; ids.add(p.optString("id")); more.add(p); }
+                    by.put(sl, ids);
+                }
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (legacyRaw == null) return;
+                    legacyExtra.clear(); legacyExtra.addAll(more);
+                    legacyCities.clear(); legacyCities.putAll(by);
+                    PriveDebugLog.log("nativesite: home (site layout on the phone) + " + more.size() + " city cards");
+                    rebuildKeepScroll();
+                });
+            });
+        }
+
+        void rebuildKeepScroll() {
+            android.os.Parcelable st = glm.onSaveInstanceState();
+            build(legacyData());
+            if (st != null) glm.onRestoreInstanceState(st);
+        }
+
         void setQuery(String param, String value, String why) {
             if (param == null || param.isEmpty()) return;
             if (value == null || value.isEmpty()) query.remove(param); else query.put(param, value);
+            if (legacyRaw != null && !"lang".equals(param)) { PriveDebugLog.log("nativesite: " + why + " " + param + "=" + (value == null ? "" : value) + " -> filtered here"); rebuildKeepScroll(); return; }
             PriveDebugLog.log("nativesite: " + why + " " + param + "=" + (value == null ? "" : value) + " -> re-read");
             load();
         }
@@ -1145,12 +1297,14 @@ public class PriveNativeSiteView extends FrameLayout {
                     TextView lg = text(c, logo != null ? logo.optString("text", "") : "", 18, true, goldText(d), 0, false);
                     row.addView(lg, new LinearLayout.LayoutParams(0, -2, 1f));
                     if (s.optBoolean("theme")) {
-                        TextView th = text(c, d ? "☀" : "☾", 16, false, text(d), 0, false);
-                        th.setGravity(Gravity.CENTER);
-                        th.setBackground(rounded(field(d), dp(18), line(d)));
-                        th.setContentDescription(d ? "Day theme" : "Night theme");
+                        // t3232 (Mark 10:53): the website's switch: 28 px gold circle, gold-brown ring, dark sun (night) / moon (day) icon
+                        Icon th = new Icon(c, d ? "sun" : "moon", 0xFF0C0A06);
+                        th.setPadding(dp(6), dp(6), dp(6), dp(6));
+                        GradientDrawable tb = new GradientDrawable(); tb.setShape(GradientDrawable.OVAL); tb.setColor(0xFFE8B04A); tb.setStroke(Math.max(1, dp(1)), 0xFFC47A20);
+                        th.setBackground(tb);
+                        th.setContentDescription(d ? "Switch to light theme" : "Switch to dark theme");
                         th.setOnClickListener(v -> { PriveDebugLog.log("nativesite: header theme -> " + (d ? "day" : "night")); PriveWelcomeHooks.setAppTheme(!d); for (int k = 1; k <= 4; k++) host.postDelayed(host::requestLayout, 250L * k); }); // the native pages re-check the theme on layout
-                        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(dp(36), dp(36)); l.leftMargin = dp(8);
+                        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(dp(28), dp(28)); l.leftMargin = dp(8); l.rightMargin = dp(0);
                         row.addView(th, l);
                     }
                     JSONObject coins = s.optJSONObject("coins");
@@ -1543,6 +1697,9 @@ public class PriveNativeSiteView extends FrameLayout {
             poster.setImageDrawable(null);
             if (purl != null) loadImage(purl, poster); else poster.setTag(null);
             videoUrl = Screen.isVideo(p) ? screen.resolve(m.optString("video")) : null;
+            String avc = PriveNativeSite.avatarClip(p.optString("id", null)); // t3232: the website's order: her avatar clip, else her living-portrait face clip
+            if (avc != null) videoUrl = screen.resolve(avc);
+            if (videoUrl == null) videoUrl = screen.resolve(PriveNativeSite.lpFace(p.optString("id", null)));
             name.setText(p.optString("name"));
             verified.setVisibility(p.optBoolean("verified") ? VISIBLE : GONE);
             String fl = flag(p.optString("flag", null));
