@@ -674,7 +674,7 @@ public class ConnectionsManager extends BaseController {
         org.telegram.prive.PriveSecureConnection.ensureDefault(); // Prive: EU proxy on by default (first start)
         final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
         final ProxySettings proxySettings = ProxySettings.fromSharedPreferences(preferences);
-        if (preferences.getBoolean("proxy_enabled", false) && proxySettings.isValid()) {
+        if (preferences.getBoolean("proxy_enabled", false) && proxySettings.isValid() && !org.telegram.prive.PriveProxyGuard.startedDirect()) { // PRIVE t3217: just fell back -> start direct
             if (proxySettings.getType() == ProxySettings.Type.WEB) {
                 int localPort = WebProxyTransport.start(proxySettings.getAddress(), proxySettings.getSecret());
                 native_setProxySettings(currentAccount, "127.0.0.1", localPort != 0 ? localPort : 9, "", "",
