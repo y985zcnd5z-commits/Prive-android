@@ -190,6 +190,7 @@ public class PriveNativeSiteView extends FrameLayout {
         if (hadHome != hasHome || stack.size() <= 1) {
             PriveDebugLog.log("nativesite: manifest changed, rebuild (home " + (hasHome ? "native" : "web") + ")");
             clearStack();
+            debugDone = false; // debug steps (city / profile test navigation) run again on the rebuilt stack
             if (account != null) { removeView(account); account = null; }
             boolean wasAccount = onAccount;
             onAccount = false;
