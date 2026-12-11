@@ -465,7 +465,12 @@ public class PriveSiteBrowserActivity extends Activity {
             bottomFill.setVisibility(fh > 0 ? View.VISIBLE : View.GONE);
         }
         if (tabMode) pushInsets(show, false);
+        try { PriveNativeSiteView nv = PriveNativeSite.find(this); if (nv != null) nv.groupFloatUpdate("dock"); } catch (Throwable ignore) {}
     }
+
+    /** b29 (LCWT-165): the floating Models' group chip follows the dock and hides under the keyboard. */
+    boolean dockShownNow() { return dock == null || dockShown; }
+    boolean keyboardUp() { return hideKeyboard; }
 
     private boolean nativeShowing() {
         try { PriveNativeSiteView v = PriveNativeSite.find(this); return v != null && v.getVisibility() == View.VISIBLE && !v.suspended; } catch (Throwable t) { return false; }

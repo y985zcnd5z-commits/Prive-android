@@ -28,11 +28,16 @@ public class PriveGroupChip extends LinearLayout {
     private final List<ImageView> avs = new ArrayList<>();
     private final LinearLayout stack;
     private final TextView label, count;
+    private View groupIcon;
+    private boolean collapsed;
+    private final String text;
+    private int unread;
 
     private static int dp(float v) { return AndroidUtilities.dp(v); }
 
     public PriveGroupChip(Context c, String text, List<String> avatarUrls, int unread) {
         super(c);
+        this.text = text; this.unread = unread;
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(dp(6), 0, dp(11), 0);
@@ -58,6 +63,12 @@ public class PriveGroupChip extends LinearLayout {
             if (i > 0) l.leftMargin = -dp(9);
             stack.addView(iv, l);
             avs.add(iv);
+        }
+        if (avs.isEmpty()) { // b29 float spec: no models -> a group icon
+            PriveNativeSiteView.Icon gi = new PriveNativeSiteView.Icon(c, "group", INK);
+            gi.setPadding(dp(3), dp(3), dp(3), dp(3));
+            stack.addView(gi, new LayoutParams(dp(26), dp(26)));
+            groupIcon = gi;
         }
         addView(stack, new LayoutParams(-2, -2));
         label = new TextView(c);
@@ -91,6 +102,19 @@ public class PriveGroupChip extends LinearLayout {
         });
     }
 
+    /** b29 floating chip (LCWT-165): scrolled down = avatars + count only; up / near the top = full chip. */
+    public void setCollapsed(boolean c) {
+        if (c == collapsed) return;
+        collapsed = c;
+        label.setVisibility(c ? GONE : VISIBLE);
+        setPadding(dp(6), 0, c ? (unread > 0 ? dp(7) : dp(6)) : dp(11), 0);
+        ((LayoutParams) count.getLayoutParams()).leftMargin = c ? dp(5) : dp(8);
+        setContentDescription(text + (unread > 0 ? ", " + unread + " unread" : "") + (c ? ", collapsed" : ""));
+        requestLayout();
+    }
+    public boolean isCollapsed() { return collapsed; }
+    public boolean hasGroupIcon() { return groupIcon != null; }
+
     /** How many avatars are showing (for tests / logs). */
     public int avatarsShown() { int n = 0; for (ImageView iv : avs) if (iv.getVisibility() == VISIBLE) n++; return n; }
 
@@ -106,7 +130,7 @@ public class PriveGroupChip extends LinearLayout {
             super.onMeasure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), hm);
             if (getMeasuredWidth() <= max) { setMeasuredDimension(getMeasuredWidth(), dp(40)); return; }
         }
-        for (int keep = avs.size() - 1; keep >= 0; keep--) {
+        for (int keep = avs.size() - 1; keep >= 0 && !collapsed; keep--) { // collapsed: never drop the avatars (they are all that shows)
             for (int i = 0; i < avs.size(); i++) avs.get(i).setVisibility(i < keep ? VISIBLE : GONE);
             ((LayoutParams) label.getLayoutParams()).leftMargin = keep == 0 ? dp(5) : dp(8);
             super.onMeasure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), hm);

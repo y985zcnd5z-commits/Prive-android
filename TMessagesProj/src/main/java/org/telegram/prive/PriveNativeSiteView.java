@@ -90,7 +90,7 @@ public class PriveNativeSiteView extends FrameLayout {
     final List<Screen> stack = new ArrayList<>();
     boolean dark;
     boolean suspended;
-    int groupUnread = -1; long groupAskedAt; boolean groupHas;
+    int groupUnread = -1, groupTries; long groupAskedAt; boolean groupHas;
     JSONObject groupEntry; // b29: the site's Models' group entry (from Home's floating list), reused on city pages
     int topInset, bottomInset;
     private boolean debugDone;
@@ -260,20 +260,140 @@ public class PriveNativeSiteView extends FrameLayout {
     }
     /** dy = this scroll step, y = offset now, max = largest offset (same thresholds as the page script prive_dockhide.js). */
     void dockScroll(int dy, int y, int max) {
+        groupFloatUpdate("scroll");
         if (y <= dp(2) || y >= max - dp(4)) { dockAcc = 0; setDockHid(false); return; }
         if (dy == 0) return;
         if (dy > 0) dockAcc = dockAcc > 0 ? dockAcc + dy : dy; else dockAcc = dockAcc < 0 ? dockAcc + dy : dy;
         if (dockAcc >= dp(22) && y > dp(60) && y < max - dp(40)) setDockHid(true);
         else if (dockAcc <= -dp(10)) setDockHid(false);
     }
-    void setDockHid(boolean h) { if (h == dockHid) return; dockHid = h; dock("scroll", h); }
-    void dockReset() { dockAcc = 0; dockHid = false; dock("scroll", false); }
+    void setDockHid(boolean h) { if (h == dockHid) return; dockHid = h; dock("scroll", h); groupFloatUpdate("scroll"); }
+    void dockReset() { dockAcc = 0; dockHid = false; dock("scroll", false); groupFloatUpdate("page"); }
+
+    // ---- b29 (LCWT-165, /workspace/b291/models-group-float-spec.md, same as iPhone): floating Models' group chip ----
+    // Staff + models only (GET /api/me/model-group/status says has), bottom-left above the dock, on Home / city / profile (the Gallery
+    // tab's native pages). Hidden on web pages, the Account page, while a sheet or the keyboard is open, and while the inline chip (Home
+    // row / city header) is in view: never two in view. Scroll down = avatars + count only; scroll up / near the top = full chip.
+    // Follows the dock: when the dock hides it drops to the dock's place. Behind a flag, OFF by default.
+    static final String[] FLOAT_SKIP = {"kitty", "stefa-rojas", "vitoria-ts-3"};
+    /** Flag: prefs "prive" PriveGroupFloat (true / false) if set; else off, except the debug preview / test mode (PriveDemo). */
+    static boolean groupFloatOn() {
+        android.content.SharedPreferences p = org.telegram.messenger.ApplicationLoader.applicationContext.getSharedPreferences("prive", Context.MODE_PRIVATE);
+        if (p.contains("PriveGroupFloat")) return p.getBoolean("PriveGroupFloat", false);
+        return PriveDemo.enabled();
+    }
+    PriveGroupChip floatChip;
+    private String floatKey = "", floatState = "";
+    private boolean floatPosted, floatUp;
+    void groupFloatUpdate(String why) {
+        if (floatPosted) return;
+        floatPosted = true;
+        post(() -> { floatPosted = false; try { groupFloatNow(why); } catch (Throwable t) { PriveDebugLog.log("nativesite: group float error " + t.getClass().getSimpleName()); } });
+    }
+    private static boolean skipFloat(JSONObject p) {
+        String[] ks = {p.optString("id"), p.optString("slug"), p.optString("name")};
+        for (String k : ks) { String v = k == null ? "" : k.trim().toLowerCase(); for (String x : FLOAT_SKIP) if (v.equals(x)) return true; }
+        return false;
+    }
+    /** the current city's models, else the page below (city / Home list); online first, at most 3, never the skip list. */
+    private java.util.List<String> floatAvatars() {
+        for (int i = stack.size() - 1; i >= 0; i--) {
+            Screen sc = stack.get(i);
+            if (sc.cardRows.isEmpty()) continue;
+            java.util.List<String> on = new ArrayList<>(), off = new ArrayList<>();
+            for (Object[] r : sc.cardRows) {
+                JSONObject p = (JSONObject) r[1];
+                if (p == null || skipFloat(p)) continue;
+                JSONObject m = p.optJSONObject("media");
+                String u = m != null ? sc.resolve(m.optString("poster", null)) : null;
+                if (u != null) (p.optBoolean("online") ? on : off).add(u);
+            }
+            on.addAll(off);
+            return on.size() > 3 ? new ArrayList<>(on.subList(0, 3)) : on;
+        }
+        return new ArrayList<>();
+    }
+    private static boolean inlineGroupVisible(View top) {
+        View v = top.findViewWithTag("prive-group-inline");
+        if (v == null || !v.isShown()) return false;
+        android.graphics.Rect r = new android.graphics.Rect();
+        return v.getGlobalVisibleRect(r) && r.height() > v.getHeight() / 3;
+    }
+    private void groupFloatNow(String why) {
+        Screen top = stack.isEmpty() ? null : stack.get(stack.size() - 1);
+        PriveSiteBrowserActivity tab = PriveSiteBrowserActivity.websiteTab();
+        JSONObject entry = groupEntry != null ? groupEntry : (top != null ? top.groupEntry() : null);
+        String hide = null;
+        if (!groupFloatOn()) hide = "flag off";
+        else if (!groupHas) hide = "not staff or model";
+        else if (getVisibility() != VISIBLE || suspended) hide = "web page";
+        else if (onAccount) hide = "account page";
+        else if (top == null || top.getVisibility() != VISIBLE) hide = "no native page";
+        else if (PriveNativeSiteActions.openSheets > 0) hide = "sheet open";
+        else if (tab != null && tab.keyboardUp()) hide = "keyboard open";
+        else if (entry == null) hide = "no group entry";
+        else if (inlineGroupVisible(top)) hide = "inline chip in view";
+        if (hide != null) {
+            if (floatChip != null && floatChip.getVisibility() == VISIBLE) {
+                final PriveGroupChip fc = floatChip;
+                fc.animate().alpha(0f).setDuration(150).withEndAction(() -> { if (!floatUp) fc.setVisibility(GONE); }).start();
+            }
+            floatUp = false;
+            String st = "hidden (" + hide + ")";
+            if (!st.equals(floatState) && groupFloatOn()) PriveDebugLog.log("nativesite: group float " + st);
+            floatState = st;
+            return;
+        }
+        java.util.List<String> av = floatAvatars();
+        int unread = groupUnread >= 0 ? groupUnread : entry.optInt("unread", entry.optInt("badge", 0));
+        String label = entry.optString("label", "Models' group");
+        String key = label + "|" + unread + "|" + TextUtils.join(",", av);
+        if (floatChip == null || !key.equals(floatKey)) {
+            if (floatChip != null) removeView(floatChip);
+            floatChip = new PriveGroupChip(getContext(), label, av, unread);
+            floatChip.setTag("prive-group-float");
+            final PriveGroupChip fc = floatChip;
+            fc.setOnClickListener(v -> {
+                Screen t = stack.isEmpty() ? null : stack.get(stack.size() - 1);
+                JSONObject e = groupEntry != null ? groupEntry : (t != null ? t.groupEntry() : null);
+                PriveDebugLog.log("nativesite: floating " + label + " -> native chat (float, " + fc.avatarsShown() + " avatars" + (fc.isCollapsed() ? ", collapsed" : "") + ")");
+                if (t != null && e != null) t.openFloating(e);
+            });
+            addView(fc, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START));
+            fc.setVisibility(GONE);
+            floatKey = key;
+        }
+        // position: 12 from the left (+ safe area), right above the dock (+ safe area); the dock hidden -> the dock's place
+        WindowInsetsCompat wi = ViewCompat.getRootWindowInsets(this);
+        int left = 0, nav = 0;
+        if (wi != null) { Insets si = wi.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()); left = si.left; nav = si.bottom; }
+        LayoutParams lp = (LayoutParams) floatChip.getLayoutParams();
+        if (lp.leftMargin != dp(12) + left || lp.bottomMargin != nav + dp(10)) { lp.leftMargin = dp(12) + left; lp.bottomMargin = nav + dp(10); floatChip.setLayoutParams(lp); }
+        boolean dockUp = tab == null || tab.dockShownNow();
+        float ty = dockUp ? -dp(72) : 0;
+        boolean coll = dockHid;
+        floatChip.setCollapsed(coll);
+        if (!floatUp) {
+            floatChip.setTranslationY(ty);
+            floatChip.setAlpha(0f);
+            floatChip.setVisibility(VISIBLE);
+            floatChip.bringToFront();
+            floatChip.animate().alpha(1f).setDuration(180).start();
+        } else if (floatChip.getTranslationY() != ty) {
+            floatChip.animate().translationY(ty).setDuration(220).setInterpolator(org.telegram.ui.Components.CubicBezierInterpolator.EASE_OUT_QUINT).start();
+        }
+        floatUp = true;
+        String st = "shown (" + top.logName() + ", " + floatChip.avatarsShown() + " avatars" + (floatChip.hasGroupIcon() ? ", group icon" : "") + ", unread " + unread + (coll ? ", collapsed" : "") + (dockUp ? "" : ", dock hidden") + ")";
+        if (!st.equals(floatState)) PriveDebugLog.log("nativesite: group float " + st + " [" + why + "]");
+        floatState = st;
+    }
 
     void push(Screen s, boolean animated) {
         dockReset();
         final Screen prev = stack.isEmpty() ? null : stack.get(stack.size() - 1);
         stack.add(s);
         addView(s, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (floatChip != null) floatChip.bringToFront();
         s.load();
         if (prev != null) {
             prev.setActive(false);
@@ -308,6 +428,7 @@ public class PriveNativeSiteView extends FrameLayout {
         Screen top = stack.get(stack.size() - 1);
         top.setVisibility(VISIBLE); top.setActive(true);
         PriveDebugLog.log("nativesite: back from web -> " + top.logName());
+        groupFloatUpdate("back from web");
         if (unlockTrip) { unlockTrip = false; top.load(); } // t3232: an item bought on the website shows as unlocked
         return true;
     }
@@ -361,6 +482,27 @@ public class PriveNativeSiteView extends FrameLayout {
 
     /** t290: a website chat by id (open.chat) as the app's own chat screen, pushed over the Website tab (Back returns here).
      *  false = the app's chat list doesn't have it (caller falls back to the web page). */
+    /** b29 spec 4.4: the app's Models' group chat for this website (kind "group" or title "Models' group"), opened natively. */
+    boolean openGroupChat(String why) {
+        try {
+            String h = manifest == null ? "" : String.valueOf(Uri.parse(manifest.origin).getHost()).toLowerCase().replaceFirst("^www\\.", "");
+            PriveWebsiteChats.Chat any = null, same = null;
+            for (PriveWebsiteChats.Chat ch : PriveWebsiteChats.visible()) {
+                boolean g = "group".equalsIgnoreCase(ch.kind) || (ch.title != null && ch.title.trim().equalsIgnoreCase("Models' group"));
+                if (!g) continue;
+                if (any == null) any = ch;
+                if (ch.siteDomain != null && h.equals(ch.siteDomain.toLowerCase().replaceFirst("^www\\.", ""))) { same = ch; break; }
+            }
+            PriveWebsiteChats.Chat ch = same != null ? same : any; // this website's group first, else the only group in the list
+            if (ch != null) {
+                PriveDebugLog.log("nativesite: " + why + " -> native chat (Models' group from the chat list)");
+                PriveChatListHooks.openWebsiteChat(getContext(), ch);
+                return true;
+            }
+        } catch (Throwable ignore) { }
+        return false;
+    }
+
     boolean openNativeChat(String chatId, String why) {
         if (chatId == null || chatId.isEmpty()) return false;
         try {
@@ -473,6 +615,7 @@ public class PriveNativeSiteView extends FrameLayout {
         suspended = false;
         setVisibility(VISIBLE);
         account.setActive(true);
+        groupFloatUpdate("account");
         return true;
     }
 
@@ -482,6 +625,7 @@ public class PriveNativeSiteView extends FrameLayout {
         account.setActive(false);
         account.setVisibility(GONE);
         onAccount = false;
+        groupFloatUpdate("account closed");
     }
 
     /** No native screen yet (search, CTA, "Open on website"): the page loads in the Website tab's web view. */
@@ -494,6 +638,7 @@ public class PriveNativeSiteView extends FrameLayout {
             for (Screen s : stack) s.setActive(false);
             if (account != null) account.setActive(false);
             setVisibility(GONE);
+            groupFloatUpdate("web");
             restoreWebStatus();
             tab.loadFromNative(url);
         } else {
@@ -1238,6 +1383,7 @@ public class PriveNativeSiteView extends FrameLayout {
             if (f == null) return null;
             int unread = host.groupUnread >= 0 ? host.groupUnread : f.optInt("unread", f.optInt("badge", 0));
             PriveGroupChip chip = new PriveGroupChip(c, f.optString("label", "Models' group"), avatars, unread);
+            chip.setTag("prive-group-inline");
             chip.setOnClickListener(v -> { PriveDebugLog.log("nativesite: header " + f.optString("label") + " -> native chat (chip, " + chip.avatarsShown() + " avatars)"); openFloating(f); });
             return chip;
         }
@@ -1260,12 +1406,15 @@ public class PriveNativeSiteView extends FrameLayout {
             long now = android.os.SystemClock.elapsedRealtime();
             if (now - host.groupAskedAt < 60000 && host.groupAskedAt != 0) { applyGroupStatus(); return; }
             host.groupAskedAt = now;
-            PriveNativeSiteActions.act("mgstatus", "", new JSONObject(), (ok, data, err, st) -> {
-                if (!ok || data == null) return;
+            // slug "me": the page bridge only takes a slug-shaped id (an empty one was refused, so the status was never asked)
+            PriveNativeSiteActions.act("mgstatus", "me", new JSONObject(), (ok, data, err, st) -> {
+                if (!ok || data == null) { PriveDebugLog.log("nativesite: model-group status not read (" + err + ")"); host.groupAskedAt = 0; if (++host.groupTries <= 3) host.postDelayed(this::askGroupStatus, 6000); return; }
+                host.groupTries = 0;
                 host.groupHas = data.optBoolean("has");
                 host.groupUnread = host.groupHas ? data.optInt("unread", 0) : -1;
                 PriveDebugLog.log("nativesite: model-group status " + (host.groupHas ? "yes, unread " + host.groupUnread : "no (" + data.optInt("status") + ")"));
                 applyGroupStatus();
+                host.groupFloatUpdate("status");
             });
         }
         void applyGroupStatus() {
@@ -1298,6 +1447,15 @@ public class PriveNativeSiteView extends FrameLayout {
             if (o == null) return;
             String chat = o.optString("chat", "");
             if (host.openNativeChat(chat, "floating " + f.optString("label"))) return;
+            // b29 spec 4.4 (same as iPhone): Models' group without a chat id -> the app's chat list entry for this website with
+            // kind "group" / title "Models' group" opens natively; none -> refresh the list once (2 s), then the website's group screen
+            if (isGroup(f) && host.openGroupChat("floating " + f.optString("label"))) return;
+            if (isGroup(f) && chat.isEmpty()) {
+                try { PriveWebsiteChats.refresh(); } catch (Throwable ignore) {}
+                final String web = resolve(o.optString("web", null));
+                host.postDelayed(() -> { if (!host.openGroupChat("floating " + f.optString("label") + " (after refresh)")) host.openWeb(web, "floating " + f.optString("label")); }, 2000);
+                return;
+            }
             host.openWeb(resolve(o.optString("web", null)), "floating " + f.optString("label"));
         }
 
