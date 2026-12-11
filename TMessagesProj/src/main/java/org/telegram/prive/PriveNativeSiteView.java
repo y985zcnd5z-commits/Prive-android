@@ -335,6 +335,30 @@ public class PriveNativeSiteView extends FrameLayout {
         push(new Screen(this, slug), true);
     }
 
+    /** t290: a website chat by id (open.chat) as the app's own chat screen, pushed over the Website tab (Back returns here).
+     *  false = the app's chat list doesn't have it (caller falls back to the web page). */
+    boolean openNativeChat(String chatId, String why) {
+        if (chatId == null || chatId.isEmpty()) return false;
+        try {
+            for (PriveWebsiteChats.Chat ch : PriveWebsiteChats.visible()) if (chatId.equals(ch.id)) {
+                PriveDebugLog.log("nativesite: " + why + " -> native chat");
+                PriveChatListHooks.openWebsiteChat(getContext(), ch);
+                return true;
+            }
+        } catch (Throwable ignore) { }
+        PriveDebugLog.log("nativesite: " + why + " chat " + chatId.length() + " chars not in the app's list -> web");
+        return false;
+    }
+
+    /** t290: card HOT VIDEOS pill -> the native profile opened at its Videos. */
+    void openProfileVideos(String id, String web) {
+        if (!PriveNativeSite.hasScreen(manifest, "profile", "profile")) { openWeb(web, "profile videos"); return; }
+        PriveDebugLog.log("nativesite: open profile " + id + " at videos");
+        PriveNativeSiteProfile pr = new PriveNativeSiteProfile(this, id);
+        pr.scrollToVideos = true;
+        push(pr, true);
+    }
+
     /** A profile card: the native profile page when the manifest has screens.profile, else its web page. */
     void openProfile(String id, String web) {
         if (!PriveNativeSite.hasScreen(manifest, "profile", "profile")) { openWeb(web, "profile"); return; }
@@ -640,6 +664,13 @@ public class PriveNativeSiteView extends FrameLayout {
         g.setColor(fill);
         g.setCornerRadius(radius);
         if (stroke != 0) g.setStroke(dp(1), stroke);
+        return g;
+    }
+
+    static GradientDrawable goldOval() {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFFFBE7A0, 0xFFF0C060, 0xFFC47A20});
+        g.setShape(GradientDrawable.OVAL);
+        g.setStroke(dp(1), 0x8CFFFFFF);
         return g;
     }
 
@@ -988,11 +1019,7 @@ public class PriveNativeSiteView extends FrameLayout {
             JSONObject o = f.optJSONObject("open");
             if (o == null) return;
             String chat = o.optString("chat", "");
-            if (!chat.isEmpty()) {
-                try {
-                    for (PriveWebsiteChats.Chat ch : PriveWebsiteChats.visible()) if (chat.equals(ch.id)) { PriveDebugLog.log("nativesite: floating " + f.optString("label") + " -> website chat"); PriveChatListHooks.openWebsiteChat(getContext(), ch); return; }
-                } catch (Throwable ignore) { }
-            }
+            if (host.openNativeChat(chat, "floating " + f.optString("label"))) return;
             host.openWeb(resolve(o.optString("web", null)), "floating " + f.optString("label"));
         }
 
@@ -1189,8 +1216,8 @@ public class PriveNativeSiteView extends FrameLayout {
                     row.setPadding(dp(14), 0, dp(14), 0);
                     row.setBackground(rounded(field(d), dp(10), line(d)));
                     final JSONArray opts = s.optJSONArray("options");
-                    String sel = selectedLabel(opts, s.optString("label"));
-                    if (sel.isEmpty()) sel = s.optString("label");
+                    String sel = s.optString("label");
+                    for (int i = 0; opts != null && i < opts.length(); i++) { JSONObject o = opts.optJSONObject(i); if (o != null && o.optBoolean("selected") && o.optString("value").length() > 0) sel = o.optString("label", sel); }
                     row.addView(text(c, sel, 13, true, text(d), 0, false), new LinearLayout.LayoutParams(0, -2, 1f));
                     row.addView(new Icon(c, "down", goldText(d)), new LinearLayout.LayoutParams(dp(12), dp(12)));
                     row.setContentDescription(sel);
@@ -1278,10 +1305,9 @@ public class PriveNativeSiteView extends FrameLayout {
                         pl.rightMargin = dp(8);
                         row.addView(v, pl);
                     }
-                    android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(c);
-                    hs.setHorizontalScrollBarEnabled(false);
-                    hs.addView(row);
-                    col.addView(hs, lp(-1, 40, 0));
+                    Flow fw = new Flow(c, dp(8), dp(8)); // t290: rows wrap, no sideways scroll
+                    while (row.getChildCount() > 0) { View ch = row.getChildAt(0); ViewGroup.LayoutParams l0 = ch.getLayoutParams(); row.removeViewAt(0); fw.addView(ch, new ViewGroup.MarginLayoutParams(l0.width, l0.height)); }
+                    col.addView(fw, new LinearLayout.LayoutParams(-1, -2));
                     break;
                 }
                 case "cities": {
@@ -1351,6 +1377,33 @@ public class PriveNativeSiteView extends FrameLayout {
         }
     }
 
+    /** t290: a simple wrapping row (filter pills). */
+    static class Flow extends ViewGroup {
+        final int hGap, vGap;
+        Flow(Context c, int hGap, int vGap) { super(c); this.hGap = hGap; this.vGap = vGap; }
+        @Override protected void onMeasure(int wms, int hms) {
+            int max = MeasureSpec.getSize(wms), x = 0, y = 0, lineH = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View v = getChildAt(i);
+                LayoutParams l = v.getLayoutParams();
+                v.measure(l.width > 0 ? MeasureSpec.makeMeasureSpec(l.width, MeasureSpec.EXACTLY) : MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST),
+                        l.height > 0 ? MeasureSpec.makeMeasureSpec(l.height, MeasureSpec.EXACTLY) : MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                if (x > 0 && x + v.getMeasuredWidth() > max) { x = 0; y += lineH + vGap; lineH = 0; }
+                x += v.getMeasuredWidth() + hGap; lineH = Math.max(lineH, v.getMeasuredHeight());
+            }
+            setMeasuredDimension(max, y + lineH);
+        }
+        @Override protected void onLayout(boolean ch, int l, int t, int r, int b) {
+            int max = r - l, x = 0, y = 0, lineH = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View v = getChildAt(i);
+                if (x > 0 && x + v.getMeasuredWidth() > max) { x = 0; y += lineH + vGap; lineH = 0; }
+                v.layout(x, y, x + v.getMeasuredWidth(), y + v.getMeasuredHeight());
+                x += v.getMeasuredWidth() + hGap; lineH = Math.max(lineH, v.getMeasuredHeight());
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- profile card
 
     static class Card extends FrameLayout implements TextureView.SurfaceTextureListener {
@@ -1367,6 +1420,7 @@ public class PriveNativeSiteView extends FrameLayout {
         final LinearLayout nameRow;
         final Icon verified;
         final TextView badge;
+        TextView roundBadge, onlinePill;
         final FrameLayout tier;
         final FrameLayout heart;
         final Icon heartIcon;
@@ -1432,6 +1486,18 @@ public class PriveNativeSiteView extends FrameLayout {
             FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(dp(35), dp(35), Gravity.TOP | Gravity.END);
             tl.rightMargin = dp(8); tl.topMargin = dp(7);
             card.addView(tier, tl);
+            roundBadge = text(c, "", 8.5f, true, INK, 0.3f, false); // t290: TRANS round medallion top-right
+            roundBadge.setGravity(Gravity.CENTER);
+            roundBadge.setBackground(goldOval());
+            FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP | Gravity.END);
+            rl.rightMargin = dp(8); rl.topMargin = dp(7);
+            card.addView(roundBadge, rl);
+            onlinePill = text(c, "● ONLINE", 9.5f, true, 0xFFFFFFFF, 0.6f, false); // t290: green ONLINE pill over the image
+            onlinePill.setPadding(dp(7), dp(2), dp(7), dp(2));
+            onlinePill.setBackground(rounded(0xCC0C0905, dp(9), 0));
+            FrameLayout.LayoutParams ol = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
+            ol.leftMargin = dp(10); ol.bottomMargin = dp(52);
+            card.addView(onlinePill, ol);
             heart = new FrameLayout(c);
             heart.setBackground(rounded(0x940C0905, dp(14.5f), 0));
             heartIcon = new Icon(c, "heart", 0xEBFFFFFF);
@@ -1447,6 +1513,11 @@ public class PriveNativeSiteView extends FrameLayout {
             pt.leftMargin = dp(6);
             pill.addView(pillText, pt);
             addView(pill);
+            pill.setOnClickListener(v -> { // t290: HOT VIDEOS pill -> native profile at its Videos
+                if (bound == null) return;
+                PriveDebugLog.log("nativesite: hot videos pill (" + bound.optString("id") + ")");
+                screen.host.openProfileVideos(bound.optString("id"), screen.resolve(bound.optString("web_url", null)));
+            });
             setOnClickListener(v -> {
                 if (bound == null) return;
                 PriveDebugLog.log("nativesite: profile tapped (" + bound.optString("id") + ")");
@@ -1478,11 +1549,21 @@ public class PriveNativeSiteView extends FrameLayout {
             String mt = p.optString("meta", p.optString("subtitle", ""));
             meta.setText(fl.isEmpty() ? mt : fl + " " + mt);
             JSONArray bs = p.optJSONArray("badges");
-            JSONObject b0 = bs != null && bs.length() > 0 ? bs.optJSONObject(0) : null;
+            JSONObject b0 = null, bRound = null;
+            for (int i = 0; bs != null && i < bs.length(); i++) {
+                JSONObject b = bs.optJSONObject(i);
+                if (b == null) continue;
+                if ("round".equals(b.optString("style")) || "top-right".equals(b.optString("position"))) { if (bRound == null) bRound = b; }
+                else if (b0 == null) b0 = b;
+            }
             badge.setVisibility(b0 != null ? VISIBLE : GONE);
             if (b0 != null) badge.setText(b0.optString("text"));
+            roundBadge.setVisibility(bRound != null ? VISIBLE : GONE);
+            if (bRound != null) roundBadge.setText(bRound.optString("text"));
+            onlinePill.setVisibility(p.optBoolean("online") ? VISIBLE : GONE);
+            if (p.optBoolean("online")) { SpannableStringBuilder ob = new SpannableStringBuilder("● ONLINE"); ob.setSpan(new ForegroundColorSpan(0xFF2FBF71), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); onlinePill.setText(ob); }
             String t = p.optString("tier", "");
-            if (t.isEmpty()) tier.setVisibility(GONE);
+            if (t.isEmpty() || bRound != null) tier.setVisibility(GONE);
             else {
                 int[] cols = "silver".equals(t) ? new int[]{0xFFF2F2F2, 0xFFB9BEC6, 0xFF7D838C} : "diamond".equals(t) ? new int[]{0xFFE6F4FF, 0xFF9AD0FF, 0xFF5B8FD8} : new int[]{0xFFFBE7A0, 0xFFF0C060, 0xFFC47A20};
                 GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, cols);
@@ -1492,7 +1573,9 @@ public class PriveNativeSiteView extends FrameLayout {
                 tier.setVisibility(VISIBLE);
             }
             boolean fav = p.optBoolean("favorite");
-            heartIcon.color = fav ? 0xFFF0C060 : 0xEBFFFFFF;
+            boolean outline = "outline".equals(p.optString("heart_style"));
+            heartIcon.color = fav ? (outline ? 0xFFE5484D : 0xFFF0C060) : (outline ? 0xFFE5484D : 0xEBFFFFFF);
+            heart.setBackground(outline ? rounded(0x940C0905, dp(14.5f), 0xFFE5484D) : rounded(0x940C0905, dp(14.5f), 0));
             heart.removeView(heartIcon);
             Icon hi = new Icon(getContext(), fav ? "heartfill" : "heart", heartIcon.color);
             heart.removeAllViews();

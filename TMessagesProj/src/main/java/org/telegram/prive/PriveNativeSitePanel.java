@@ -361,7 +361,12 @@ public class PriveNativeSitePanel extends PriveNativeSiteView.Screen {
             row.addView(sep, new FrameLayout.LayoutParams(-1, 1, Gravity.BOTTOM) {{ leftMargin = dp(66); }});
             row.setContentDescription(name);
             final String id = th.optString("id");
-            row.setOnClickListener(x -> open(webOf(th), "chat " + id));
+            final JSONObject thOpen = th.optJSONObject("open");
+            row.setOnClickListener(x -> { // t290: open.chat (else the row id) -> the app's own chat; web only when the list lacks it
+                String cid = thOpen != null && thOpen.has("chat") ? thOpen.optString("chat") : id;
+                if (host.openNativeChat(cid, "chats row")) return;
+                open(webOf(th), "chat " + id);
+            });
             col.addView(row, new LinearLayout.LayoutParams(-1, dp(76)));
             threadRows.add(new Object[]{row, name.toLowerCase()});
         }

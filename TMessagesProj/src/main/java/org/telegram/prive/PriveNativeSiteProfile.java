@@ -45,6 +45,8 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
     String name = "";
     boolean coverUnderStatus;
     boolean hasCover;
+    boolean scrollToVideos; // t290: opened from a card's HOT VIDEOS pill
+    View videosAnchor;
 
     PriveNativeSiteProfile(PriveNativeSiteView host, String id) {
         super(host, "profile:" + id);
@@ -144,7 +146,13 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
 
     // ---------------- build
 
+    void scrollToAnchor() {
+        if (videosAnchor == null) return;
+        scroll.post(() -> scroll.smoothScrollTo(0, Math.max(0, videosAnchor.getTop() - host.topInset - dp(56))));
+    }
+
     void build(JSONObject d) {
+        videosAnchor = null;
         for (PVid v : vids) v.stop();
         vids.clear();
         content.removeAllViews();
@@ -302,7 +310,13 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
                         b.setContentDescription(it.optString("label"));
                         final String u = webOf(it);
                         final String id = it.optString("id");
-                        b.setOnClickListener(x -> open(u, "action " + id));
+                        final JSONObject aop = it.optJSONObject("open");
+                        final boolean isChat = "chat".equals(id) || (aop != null && ("chat".equals(aop.optString("native")) || aop.has("chat")));
+                        b.setOnClickListener(x -> {
+                            // t290: Chat -> the app's own chat (open.chat id), pushed over the Website tab; web only when the app's list lacks it
+                            if (isChat && aop != null && host.openNativeChat(aop.optString("chat", ""), logName() + " chat")) return;
+                            open(u, "action " + id);
+                        });
                         cell.addView(b, new FrameLayout.LayoutParams(-1, dp(52), Gravity.TOP) {{ topMargin = dp(10); }});
                         String badge = it.optString("badge", "");
                         if (!badge.isEmpty()) {
@@ -369,7 +383,7 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
                     b.addView(ht, hl);
                     b.setContentDescription(s.optString("label"));
                     final String u = webOf(s);
-                    b.setOnClickListener(x -> open(u, "hot videos"));
+                    b.setOnClickListener(x -> { if (videosAnchor != null) { PriveDebugLog.log("nativesite: " + logName() + " hot videos -> scroll to Videos"); scrollToAnchor(); } else open(u, "hot videos"); });
                     v = b;
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(175), dp(34));
                     lp.leftMargin = side;
@@ -447,6 +461,7 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
                     LinearLayout col = new LinearLayout(c);
                     col.setOrientation(LinearLayout.VERTICAL);
                     String ttl = s.optString("title", "");
+                    if (videosAnchor == null && (ttl.toLowerCase().contains("video") || "videos".equals(s.optString("id")))) videosAnchor = col; // t290
                     if (!ttl.isEmpty()) {
                         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, dp(28));
                         TextView tv = text(c, ttl, 15, true, text(dk), 0, false);
@@ -503,6 +518,7 @@ public class PriveNativeSiteProfile extends PriveNativeSiteView.Screen {
         content.addView(end, new LinearLayout.LayoutParams(-1, dp(24)));
         title.setText(name);
         content.post(() -> { updateBar(); updateVideos(); });
+        if (scrollToVideos && videosAnchor != null) { scrollToVideos = false; PriveDebugLog.log("nativesite: " + logName() + " opened at Videos"); content.postDelayed(this::scrollToAnchor, 150); }
     }
 
     static void clip(View v, final int r) {
